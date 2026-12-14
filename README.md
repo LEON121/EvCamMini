@@ -1,0 +1,112 @@
+# EVCam
+
+EVCam 是面向吉利银河车机的四路行车记录仪。前台服务管理摄像头、合成预览、H.264 / H.265 分段录像、转向补盲、鱼眼校正、前台应用避让和屏幕休眠恢复。支持回放、截图、循环清理、开机启动、自定义按键和 Flyme Auto 状态栏控制。
+
+**这是一次全新安装。** 包名和命名空间为 `io.github.hyird.evcam`，版本从 `1.0.0`（`versionCode = 1`）开始。新包不会覆盖旧包，也不迁移旧设置、授权、广播命令或回放索引。请先停止旧版录制和自启，以免争用摄像头。卸载旧版前先备份它的应用专属目录，Android 卸载时可能一并删除其中的录像。
+
+## 使用
+
+要求 Android 11（API 30）或更高版本、`arm64-v8a`、可用的 Camera2 输入和支持 Surface 输入的 AVC 或 HEVC 编码器。转向信号、车辆按键、系统小窗和状态栏插件依赖车机支持。首次运行授予相机权限；悬浮窗、使用情况访问、通知、存储等按实际使用的功能授权。
+
+从主屏进入回放，点击设置。默认车型是银河 A7（带智驾）。至少一路有有效画面即可录制。单路断流后显示离线标记并独立重连；全部离线时结束当前分段，有画面后按录制意图恢复。
+
+主预览铺满左侧操作栏以外的画面区域，不改变录像分辨率。点按左下角的分辨率和帧率标签可展开或收起录制详情；录制失败和恢复提示会自动显示。
+
+| 车型 | 前 | 后 | 左 | 右 |
+| --- | --- | --- | --- | --- |
+| 银河 E5 | 2 | 1 | 3 | 0 |
+| 26 款星舰 7 | 3 | 2 | 4 | 1 |
+| 银河 A7（带智驾） | 2 | 1 | 3 | 0 |
+| 自定义（初始值） | 0 | 1 | 2 | 3 |
+
+星舰 7 仅枚举到四路且缺少 ID `4` 时，左侧使用设备枚举的首个 ID。自定义车型可以分别指定四个 ID。主预览和录像共用一组鱼眼参数，补盲使用独立参数，还可做缩放、平移、镜像和旋转校正。
+
+### 录制控制与设置
+
+- 手动开始或停止优先于本次行程的自动录制设置。熄屏会释放相机，泊车避让按配置暂停录制；亮屏或避让结束只恢复仍然需要的录制。手动退出会停止后台服务并阻止该次开机内自动拉起，直至手动重新打开。
+- 鱼眼和补盲校正随画面更新；自动录制和避让策略立即重新判断。修改车型只重连映射发生变化的镜头，修改分辨率会先结束当前分段再重建媒体管线。分段时长和存储位置在下一分段生效。
+- 「启动中」不等于已经写入录像。主屏只在有有效编码样本写入后显示「录制中」，并提示断流、存储降级、写入停滞和重试。
+
+### 预览与录制画质
+
+- 每路摄像头在当前输入分辨率下请求设备公布的最高可用帧率，同上限优先固定档。预览按实际到帧渲染，不等慢镜头，也不受录制定时器限制。开启录制不重配相机会话。
+- **录制设置只保留分辨率和分段时长。** 所选尺寸同时用于每路相机输入和整幅四宫格录像。无法提供该尺寸的镜头显示离线，不用小图放大替代。优先硬件编码；故障时只切换到支持同一尺寸和最低目标码率的编码器，没有合适的编码器则提示失败并重试。
+- **帧率自动。** 编码或写盘跟不上时，只丢录制帧，不降分辨率、不补帧。MP4 保留采集时间差，回放不会加速。预览 FPS 统计合成面提交，「实录」统计实际写入的样本。两者可以不同，仍受曝光、共享 GPU 带宽、屏幕刷新率和温度影响。
+- **码率自动。** 按整幅像素数、实录帧率和编码器能力动态调整，不等切段。1280×720 及以下的 H.264 / H.265 目标下限分别为 2 / 1.4 Mbps；更高分辨率按像素数等比例提高，例如 1920×1080 为 4.5 / 3.15 Mbps。设置页显示对应下限，主屏区分编码目标和实写码率。可变码率编码在静止画面下可能写得更少；不支持运行时调码的编码器保留上次接受的目标。
+
+### 录像与存储
+
+可以选择应用内部目录、U 盘或公共 DCIM。U 盘未挂载、被拔出或写入失败时回退到应用目录；重新可用后在下一分段切回。新录像写入所选位置的 `EVCam_Video/recordings/`，文件名如 `20250318_150407.mp4`，同秒重名时追加 `_001` 等序号。
+
+分段从关键帧开始，写入期间使用 `.recording` 后缀并保留恢复索引。服务启动或存储重新挂载时检查中断的录像，只抢救能验证的完整样本；掉电或拔盘前未落盘的画面无法保证恢复。封装结束、校验通过后才进入回放。回放不重命名或删除旧库，截图保存在应用图片目录的 `EVCam_Photo/`。
+
+可在回放中锁定已保存的录像，解锁后才能删除。循环清理按设置的预留空间和下一段预计用量检查容量，只清理当前 `recordings/` 目录内最早的未锁定成片及对应缩略图，跳过刚发布的受保护分段。预留设为 `0` 会关闭循环清理，但仍检查能否写完下一段。
+
+## 构建与安装
+
+车机安装和运行 APK 不需要 JDK。命令行开发可在仓库根目录用 [mise.toml](mise.toml) 安装构建依赖。已有 Android SDK 时先设置 `ANDROID_HOME`，否则使用 mise 管理的 SDK。若 `local.properties` 中指定了 `sdk.dir`，请确保它指向同一目录。
+
+```sh
+mise trust
+mise install
+mise run deps
+mise exec -- ./gradlew :app:assembleRelease
+```
+
+`mise install` 安装 Temurin 17、Android SDK 命令行工具、CMake 和 Ninja。`mise run deps` 按 Gradle 版本目录安装平台、Build Tools、NDK 和 Android 版 CMake，并安装 Platform Tools。首次安装请按提示阅读并确认 SDK 许可。
+
+项目使用 Gradle Wrapper 9.8.1、Android Gradle Plugin 9.4.1 和 Kotlin 2.5.0，按 [Kotlin 官方兼容表](https://kotlinlang.org/docs/gradle-configure-project.html)选择工具版本。手动配置时需安装 Android SDK Platform 37.2、Build Tools 37.0.0、NDK `30.0.16248370` 和 CMake `4.1.2`。应用以 API 37.2 编译，目标 API 36。Android 模块共用的最低版本、编译工具和库版本见 [版本目录](gradle/libs.versions.toml)。
+
+已配置 JDK 和 SDK 时可直接使用 Gradle Wrapper：
+
+```sh
+./gradlew :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:assembleRelease
+```
+
+Windows 使用 `gradlew.bat`。Release 产物为 `app/build/outputs/apk/release/app-release.apk`。仓库使用公开测试签名，不能作为生产发布的信任凭据。切换签名前应备份数据，同包名但不同签名的 APK 不能相互覆盖。
+
+推送到 `V2` 或向 `V2` 提交拉取请求时，[构建 APK](https://github.com/hyird/EVCam/actions/workflows/apk.yml) 会自动运行，也可以在该页手动触发。登录 GitHub，打开成功的运行记录，在 **Artifacts** 下载 `EVCam-arm64-v8a.apk`。CI 仅提供测试签名的安装包，不创建正式发布。
+
+应用只识别 [hyird/EVCam 的正式发布](https://github.com/hyird/EVCam/releases)，标签为 `evcam-X.Y.Z`，附件为 `evcam-X.Y.Z.apk`。安装前核对包名、版本、递增的版本编码和签名。`release.bat` 是 Windows 交互式发布工具，确认后会推送标签并创建 GitHub Release；本地构建不需要运行它。
+
+## 代码结构
+
+| 模块 | 主要职责 |
+| --- | --- |
+| `:app` | Android 组件、UI、前台服务策略、Flyme 插件、权限和更新 |
+| `:core:domain` | 纯 Kotlin/JVM 的服务命令、状态、车型映射、设置和回放数据 |
+| `:core:platform` | 设置持久化、日志、存储路径、车辆事件及厂商 VHAL 绑定 |
+| `:core:media` | 相机、预览、自动帧率录制、回放索引、JNI 与 NDK C++ |
+
+`CameraForegroundService` 创建 `CameraServiceRuntime`。主界面和补盲窗口通过各自的 Binder 接口访问服务，显式命令由 `CameraCommand` 解码。主线程处理策略和 UI，`PreviewLeaseManager` 管理补盲与鱼眼预览的抢占。媒体控制按顺序执行，独立镜头的硬件操作和回放解码按可用核心数限制并发。车辆信号、系统查询和后台 I/O 使用共享协程调度器，不参与逐帧渲染。
+
+```mermaid
+flowchart LR
+    A[Camera2 四路输入] --> B[SurfaceTexture / OES]
+    B --> C[EVCamRender 采集与预览]
+    C --> D[主预览 / 补盲 / 副屏]
+    C -->|双缓冲原始纹理与采集时间戳| E[FrameHandoff / GPU Fence]
+    E --> F[EVCamEncode 独立 EGL 合成与水印]
+    F --> G[MediaCodec]
+    G --> H[EVCamMux 排空与分段封装]
+    H --> I[已校验的 MP4]
+    I --> J[回放索引和缩略图]
+```
+
+原生代码位于 `core/media/src/main/cpp/`，按 `camera/`、`render/`、`recording/`、`playback/` 分组。厂商预编译的 `libvhal_decoder.so` 按 JNI 名称查找 `com.kooo.evcam.VhalNative`，因此该绑定保留厂商指定的类名，不是应用包名。开发和验证入口见 [AGENTS.md](AGENTS.md)。
+
+## 排障
+
+```sh
+adb shell dumpsys package io.github.hyird.evcam | grep versionName
+adb shell dumpsys media.camera
+adb logcat -v time -s CameraEngine CameraSlot CameraRecording EVCamMedia CameraService AndroidRuntime
+```
+
+预览异常时，先对照相机 ID、输入尺寸、曝光帧率范围和实际到帧计数。录制失败时，检查是否有有效输入、编码器支持的分辨率、输出目录权限、剩余空间和锁定录像占用。补盲未出现时，检查转向灯属性、悬浮窗授权和前台避让策略。
+
+## License
+
+GPL-3.0，见 [LICENSE](LICENSE)。

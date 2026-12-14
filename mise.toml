@@ -1,0 +1,18 @@
+[tools]
+java = "temurin-17.0.21.1+2"
+android-sdk = "24.0"
+cmake = "{{ read_toml(path='gradle/libs.versions.toml')['versions']['cmake'] }}"
+ninja = "1.13.2"
+
+[env]
+# 优先复用已有 SDK，否则使用 mise 安装的 SDK。
+ANDROID_HOME = { value = "{{ get_env(name='ANDROID_HOME', default=tools['android-sdk'].path) }}", tools = true }
+ANDROID_SDK_ROOT = { value = "{{ env.ANDROID_HOME }}", tools = true }
+_.path = { path = "{{ env.ANDROID_HOME }}/platform-tools", tools = true }
+
+[tasks.deps]
+description = "按 Gradle 版本目录安装 Android SDK 组件"
+run = '''
+{% set v = read_toml(path="gradle/libs.versions.toml")["versions"] -%}
+android sdk install platform-tools platforms/android-{{ v.androidCompileSdk }}.{{ v.androidCompileSdkMinor }} build-tools/{{ v.androidBuildTools }} ndk/{{ v.ndk }} cmake/{{ v.cmake }}
+'''

@@ -1,0 +1,17 @@
+.DS_Store
+.idea/
+*.iml
+.gradle/
+.kotlin/
+build/
+*/build/
+local.properties
+.cxx/
+.externalNativeBuild/
+*.log
+captures/
+.trae/
+.claude/
+.cursor/
+tmp/
+*.mp4
