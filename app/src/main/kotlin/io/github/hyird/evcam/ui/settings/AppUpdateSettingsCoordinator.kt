@@ -77,8 +77,9 @@ internal class AppUpdateSettingsCoordinator(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(8), dp(24), dp(4))
             addView(TextView(activity).apply {
-                text = "正在下载 EVCam v${release.version.name}..."
-                setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
+                text = "正在下载 EVCam v${release.version.name}…"
+                textSize = SettingsCardFactory.TEXT_SIZE_BODY
+                setTextColor(ContextCompat.getColor(activity, R.color.settings_title_primary))
             })
             addView(progressBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(16)
@@ -115,10 +116,11 @@ internal class AppUpdateSettingsCoordinator(
         if (activity.isFinishing) return
         val scrollView = ScrollView(activity)
         val logView = TextView(activity).apply {
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            textSize = 12f
+            setPadding(dp(20), dp(14), dp(20), dp(14))
+            textSize = SettingsCardFactory.TEXT_SIZE_META
             typeface = android.graphics.Typeface.MONOSPACE
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
+            setLineSpacing(dp(3).toFloat(), 1.0f)
+            setTextColor(ContextCompat.getColor(activity, R.color.settings_title_primary))
         }
         scrollView.addView(logView)
         val installDialog = MaterialAlertDialogBuilder(activity, R.style.Theme_Cam_MaterialAlertDialog)

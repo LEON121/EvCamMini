@@ -1,70 +1,95 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 夜间模式配色 -->
-    <color name="menu_background">#FF20272E</color>
-    <color name="button_background">#FF060809</color>
-    <color name="button_accent">#FF5B9BD5</color>
-    <color name="button_text">#FFFFFFFF</color>
-    <color name="page_background">#FF20272E</color>
-    <color name="card_background">#FF060809</color>
-    <color name="text_primary">#FFFFFFFF</color>
-    <color name="text_secondary">#FF888888</color>
-    <color name="text_hint">#FF666666</color>
-    <color name="input_background">#FF2A3038</color>
-    <color name="settings_page_background">#FF1F2730</color>
-    <color name="settings_card_background">#FF2A323D</color>
-    <color name="settings_card_stroke">#FF3C4756</color>
-    <color name="settings_button_background">#FF313946</color>
-    <color name="settings_field_background">#FF232A33</color>
-    <color name="settings_title_primary">#FFFFFFFF</color>
-    <color name="settings_title_secondary">#FFB6BDC8</color>
-    <color name="settings_button_text">#FFFFFFFF</color>
-    <color name="settings_accent">#FF88A8C8</color>
-    <color name="settings_switch_on">#FF1F6FFF</color>
-    <color name="settings_switch_off">#FF5E6675</color>
-    <color name="settings_switch_thumb">#FFF9FAFB</color>
+    <!-- 夜间模式：Precision Automotive Cockpit (Deep Marine Carbon) -->
+    <color name="menu_background">#FF10151C</color>
+    <color name="button_background">#FF1F2937</color>
+    <color name="button_accent">#FF3B82F6</color>
+    <color name="button_text">#FFF3F6FA</color>
+    <color name="page_background">#FF10151C</color>
+    <color name="surface_rail">#FF151C25</color>
+    <color name="surface_divider">#FF263242</color>
+    <color name="card_background">#FF1A222D</color>
+    <color name="text_primary">#FFF3F6FA</color>
+    <color name="text_secondary">#FF9AA7B8</color>
+    <color name="text_hint">#FF728094</color>
+    <color name="input_background">#FF212B38</color>
+
+    <!-- 强调与语义状态色 -->
+    <color name="accent_tint">#243B82F6</color>
+    <color name="accent_tint_pressed">#383B82F6</color>
+    <color name="status_recording">#FFEF4444</color>
+    <color name="status_success">#FF22C55E</color>
+    <color name="status_warning">#FFF59E0B</color>
+    <color name="status_danger">#FFF87171</color>
+    <color name="surface_overlay_scrim">#C70B1017</color>
+    <color name="surface_overlay_stroke">#26FFFFFF</color>
+
+    <!-- 设置页配色 -->
+    <color name="settings_page_background">#FF10151C</color>
+    <color name="settings_card_background">#FF1A222D</color>
+    <color name="settings_card_stroke">#FF283444</color>
+    <color name="settings_button_background">#FF222C3A</color>
+    <color name="settings_primary_button_bg">#FF3B82F6</color>
+    <color name="settings_primary_button_text">#FFFFFFFF</color>
+    <color name="settings_primary_button_ripple">#33FFFFFF</color>
+    <color name="settings_field_background">#FF131A23</color>
+    <color name="settings_title_primary">#FFF3F6FA</color>
+    <color name="settings_title_secondary">#FF9AA7B8</color>
+    <color name="settings_button_text">#FFF3F6FA</color>
+    <color name="settings_accent">#FF3B82F6</color>
+    <color name="settings_button_ripple">#2E3B82F6</color>
+    <color name="settings_spinner_chevron">#FF9AA7B8</color>
+    <color name="settings_dropdown_popup_background">#FF1E2836</color>
+    <color name="settings_switch_on">#FF3B82F6</color>
+    <color name="settings_switch_off">#FF3E4B5E</color>
+    <color name="settings_switch_thumb">#FFFFFFFF</color>
     <color name="settings_checkbox_unchecked_fill">#00FFFFFF</color>
-    <color name="settings_decor_primary">#14FFFFFF</color>
-    <color name="settings_decor_secondary">#1A88A8C8</color>
-    <color name="settings_decor_tertiary">#0FFFFFFF</color>
+    <color name="settings_decor_primary">#00FFFFFF</color>
+    <color name="settings_decor_secondary">#00FFFFFF</color>
+    <color name="settings_decor_tertiary">#00FFFFFF</color>
+
+    <!-- 回放与播放器配色 -->
     <color name="playback_background">@color/page_background</color>
-    <color name="playback_tab_selected_start">#4D000000</color>
-    <color name="playback_tab_selected_end">#00000000</color>
-    <color name="playback_accent">#FF1368FB</color>
+    <color name="playback_tab_selected_start">#263B82F6</color>
+    <color name="playback_tab_selected_end">#003B82F6</color>
+    <color name="playback_accent">#FF3B82F6</color>
     <color name="playback_on_accent">#FFFFFFFF</color>
-    <color name="playback_video_text">#E6FFFFFF</color>
-    <color name="playback_video_secondary">#66FFFFFF</color>
-    <color name="playback_video_track">#66FFFFFF</color>
-    <color name="playback_video_progress">#E6FFFFFF</color>
+    <color name="playback_video_text">#F2FFFFFF</color>
+    <color name="playback_video_secondary">#8AFFFFFF</color>
+    <color name="playback_video_track">#4DFFFFFF</color>
+    <color name="playback_video_progress">#FFFFFFFF</color>
+    <color name="playback_lock_badge_bg">#D93B82F6</color>
+
+    <!-- 实时预览主屏配色 -->
     <color name="home_background">@color/page_background</color>
-    <color name="home_preview_background">#FF000000</color>
-    <color name="home_side_panel_background">#FF16181C</color>
-    <color name="home_text_primary">#FFFFFFFF</color>
+    <color name="home_preview_background">#FF090C10</color>
+    <color name="home_side_panel_background">@color/surface_rail</color>
+    <color name="home_text_primary">@color/text_primary</color>
     <color name="home_overlay_text">#FFFFFFFF</color>
-    <color name="home_back_button_background">#FF2B2E34</color>
-    <color name="home_back_button_icon">#FFFFFFFF</color>
-    <color name="home_status_pill_background">#22FFFFFF</color>
-    <color name="home_placeholder_background">#CC111111</color>
-    <color name="home_placeholder_text">#FFFFFFFF</color>
+    <color name="home_back_button_background">@color/input_background</color>
+    <color name="home_back_button_icon">@color/text_primary</color>
+    <color name="home_status_pill_background">@color/surface_overlay_scrim</color>
+    <color name="home_placeholder_background">#E610151C</color>
+    <color name="home_placeholder_text">@color/text_secondary</color>
 
-    <!-- 多选模式选中背景 - 夜间模式 -->
-    <color name="item_selected_background">#1565C0</color>  <!-- 改为深蓝色背景 -->
+    <!-- 多选模式选中背景 -->
+    <color name="item_selected_background">#FF1E3A5F</color>
 
-    <!-- 视频预览区配色 - 夜间模式（使用页面底色） -->
+    <!-- 视频预览区配色 -->
     <color name="preview_background">@color/page_background</color>
-    <color name="preview_frame_background">#FF1A1A1A</color>
+    <color name="preview_frame_background">#FF161E29</color>
     <color name="preview_grid_divider">@color/page_background</color>
-    <color name="preview_placeholder_text">#FF666666</color>
+    <color name="preview_placeholder_text">@color/text_secondary</color>
     <color name="preview_controls_background">@color/page_background</color>
 
-    <!-- 使用提示对话框配色 - 夜间模式 -->
-    <color name="dialog_guide_background">#2A2A2A</color>
-    <color name="dialog_guide_title">#FFFFFF</color>
-    <color name="dialog_guide_content">#E0E0E0</color>
-    <color name="dialog_guide_accent">#64B5F6</color>
-    <color name="dialog_guide_secondary">#AAAAAA</color>
-    <color name="dialog_guide_divider">#424242</color>
-    <color name="dialog_guide_button_bg">#64B5F6</color>
-    <color name="dialog_guide_button_text">#000000</color>
-    <color name="dialog_guide_button_ripple">#30FFFFFF</color>
+    <!-- 对话框配色 -->
+    <color name="dialog_guide_background">#FF1A222D</color>
+    <color name="dialog_guide_title">#FFF3F6FA</color>
+    <color name="dialog_guide_content">#FFD1D9E4</color>
+    <color name="dialog_guide_accent">#FF3B82F6</color>
+    <color name="dialog_guide_secondary">#FF9AA7B8</color>
+    <color name="dialog_guide_divider">#FF283444</color>
+    <color name="dialog_guide_button_bg">#FF3B82F6</color>
+    <color name="dialog_guide_button_text">#FFFFFFFF</color>
+    <color name="dialog_guide_button_ripple">#33FFFFFF</color>
 </resources>

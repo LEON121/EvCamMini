@@ -5,6 +5,7 @@ import android.net.Uri
 import android.view.View
 import android.widget.Toast
 import android.widget.VideoView
+import androidx.core.content.ContextCompat
 import io.github.hyird.evcam.R
 import io.github.hyird.evcam.databinding.ActivityVideoPlaybackBinding
 import kotlinx.coroutines.CoroutineScope
@@ -93,8 +94,10 @@ internal class PlaybackPlayerController(
 
     private fun updateEditActions() {
         binding.btnPlayerLock.apply {
-            text = if (currentLocked) "解锁" else "锁定"
+            text = if (currentLocked) "已锁定 · 解锁" else "锁定"
             contentDescription = if (currentLocked) "已锁定，点击解锁录像" else "锁定录像，防止循环覆盖"
+            setBackgroundResource(if (currentLocked) R.drawable.playback_lock_badge_bg else R.drawable.player_lock_pill_bg)
+            setTextColor(ContextCompat.getColor(activity, if (currentLocked) R.color.playback_on_accent else R.color.playback_video_text))
             isEnabled = !editing
             alpha = if (isEnabled) 1f else 0.4f
         }

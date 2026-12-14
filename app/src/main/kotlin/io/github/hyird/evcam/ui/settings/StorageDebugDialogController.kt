@@ -6,8 +6,7 @@ import android.content.Context
 import android.text.InputType
 import android.widget.EditText
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
-import androidx.core.content.ContextCompat
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.github.hyird.evcam.R
 import io.github.hyird.evcam.domain.settings.SettingsCategory
 import io.github.hyird.evcam.platform.storage.StorageLocationSettings
@@ -51,7 +50,7 @@ internal class StorageDebugDialogController(
         pathCheck?.cancel()
         val info = withContext(Dispatchers.IO) { detectionInfo(activity.applicationContext) }
         if (activity.isFinishing) return
-        AlertDialog.Builder(activity)
+        MaterialAlertDialogBuilder(activity, R.style.Theme_Cam_MaterialAlertDialog)
             .setTitle("存储设备检测信息")
             .setMessage(info)
             .setPositiveButton("确定", null)
@@ -70,14 +69,11 @@ internal class StorageDebugDialogController(
             setSingleLine(true)
             setText(StorageLocationSettings.customUsbPath(activity).orEmpty())
             inputType = InputType.TYPE_CLASS_TEXT
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
-            setHintTextColor(ContextCompat.getColor(activity, R.color.text_secondary))
-            setPadding(cards.dp(16), cards.dp(8), cards.dp(16), cards.dp(8))
         }
-        AlertDialog.Builder(activity)
-            .setTitle("手动设置U盘路径")
-            .setMessage("自动检测失败时可手动输入U盘挂载路径。\n\n常见格式：/storage/XXXX-XXXX\n留空表示使用自动检测。")
-            .setView(input)
+        MaterialAlertDialogBuilder(activity, R.style.Theme_Cam_MaterialAlertDialog)
+            .setTitle("手动设置 U 盘路径")
+            .setMessage("自动检测失败时可手动输入 U 盘挂载路径。\n\n常见格式：/storage/XXXX-XXXX\n留空表示使用自动检测。")
+            .setView(cards.dialogInputContainer(input))
             .setPositiveButton("保存") { _, _ ->
                 val path = input.text?.toString()?.trim().orEmpty()
                 StorageLocationSettings.setCustomUsbPath(activity, path)

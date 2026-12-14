@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.CheckedTextView
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -15,25 +16,58 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.core.content.ContextCompat
-import androidx.core.widget.TextViewCompat
 import io.github.hyird.evcam.R
 
 class SettingsCardFactory(private val activity: SettingsActivity) {
-    fun cardContainer(bottomMarginDp: Int = 16): LinearLayout = LinearLayout(activity).apply {
+    companion object {
+        const val TEXT_SIZE_PAGE_TITLE = 28f
+        const val TEXT_SIZE_TITLE = 22f
+        const val TEXT_SIZE_BODY = 18f
+        const val TEXT_SIZE_META = 15f
+    }
+
+    fun sectionHeader(title: String, first: Boolean = false): TextView = TextView(activity).apply {
+        text = title
+        textSize = TEXT_SIZE_META
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        includeFontPadding = false
+        setTextColor(ContextCompat.getColor(activity, R.color.settings_title_secondary))
+        setPadding(dp(4), dp(if (first) 8 else 24), dp(4), dp(12))
+    }
+
+    fun divider(topMarginDp: Int = 14, bottomMarginDp: Int = 14): View = View(activity).apply {
+        setBackgroundColor(ContextCompat.getColor(activity, R.color.surface_divider))
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+            topMargin = dp(topMarginDp)
+            bottomMargin = dp(bottomMarginDp)
+        }
+    }
+
+    fun cardContainer(bottomMarginDp: Int = 14): LinearLayout = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(32), dp(28), dp(32), dp(28))
+        setPadding(dp(28), dp(22), dp(28), dp(22))
         background = ContextCompat.getDrawable(activity, R.drawable.settings_card_bg)
-        minimumHeight = dp(128)
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(bottomMarginDp.coerceAtLeast(12))
+            bottomMargin = dp(bottomMarginDp.coerceAtLeast(10))
+        }
+    }
+
+    fun inlineRow(onClick: (() -> Unit)? = null): LinearLayout = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        if (onClick != null) {
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
         }
     }
 
     fun cardTexts(
         title: String,
         subtitle: String,
-        subtitleEndPaddingDp: Int = 12,
-        useWeight: Boolean = true
+        subtitleEndPaddingDp: Int = 20,
+        useWeight: Boolean = true,
     ): LinearLayout = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         layoutParams = if (useWeight) {
@@ -43,27 +77,45 @@ class SettingsCardFactory(private val activity: SettingsActivity) {
         }
         addView(TextView(activity).apply {
             text = title
-            textSize = 26f
+            textSize = TEXT_SIZE_TITLE
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             includeFontPadding = false
             setTextColor(ContextCompat.getColor(activity, R.color.settings_title_primary))
         })
-        addView(TextView(activity).apply {
-            text = subtitle
-            textSize = 22f
-            includeFontPadding = false
-            setLineSpacing(dp(3).toFloat(), 1.0f)
-            setPadding(0, dp(8), dp(subtitleEndPaddingDp), 0)
-            setTextColor(ContextCompat.getColor(activity, R.color.settings_title_secondary))
-        })
+        if (subtitle.isNotEmpty()) {
+            addView(TextView(activity).apply {
+                text = subtitle
+                textSize = TEXT_SIZE_META
+                includeFontPadding = false
+                setLineSpacing(dp(4).toFloat(), 1.0f)
+                setPadding(0, dp(6), dp(subtitleEndPaddingDp), 0)
+                setTextColor(ContextCompat.getColor(activity, R.color.settings_title_secondary))
+            })
+        }
     }
 
-    fun cardRow(bottomMarginDp: Int = 16, onClick: (() -> Unit)? = null): LinearLayout = LinearLayout(activity).apply {
+    fun bodyLabel(text: String, bold: Boolean = false): TextView = TextView(activity).apply {
+        this.text = text
+        textSize = TEXT_SIZE_BODY
+        typeface = Typeface.create(if (bold) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)
+        includeFontPadding = false
+        setTextColor(ContextCompat.getColor(activity, R.color.settings_title_primary))
+    }
+
+    fun metaLabel(text: String): TextView = TextView(activity).apply {
+        this.text = text
+        textSize = TEXT_SIZE_META
+        includeFontPadding = false
+        setLineSpacing(dp(4).toFloat(), 1.0f)
+        setTextColor(ContextCompat.getColor(activity, R.color.settings_title_secondary))
+    }
+
+    fun cardRow(bottomMarginDp: Int = 14, onClick: (() -> Unit)? = null): LinearLayout = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(32), dp(24), dp(32), dp(24))
+        setPadding(dp(28), dp(22), dp(28), dp(22))
         background = ContextCompat.getDrawable(activity, R.drawable.settings_card_bg)
-        minimumHeight = dp(128)
+        minimumHeight = dp(96)
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(bottomMarginDp)
         }
@@ -77,7 +129,7 @@ class SettingsCardFactory(private val activity: SettingsActivity) {
     fun switchRow(enabled: Boolean = true, onClick: (() -> Unit)? = null): LinearLayout = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(0, dp(6), 0, dp(6))
+        setPadding(0, dp(10), 0, dp(10))
         isClickable = enabled && onClick != null
         isFocusable = enabled && onClick != null
         if (onClick != null) setOnClickListener { if (enabled) onClick() }
@@ -85,9 +137,9 @@ class SettingsCardFactory(private val activity: SettingsActivity) {
 
     fun entryCard(title: String, subtitle: String, buttonText: String?, onClick: (() -> Unit)?): View {
         val row = cardRow(onClick = onClick)
-        row.addView(cardTexts(title, subtitle, 0))
+        row.addView(cardTexts(title, subtitle, 20))
         if (buttonText != null && onClick != null) {
-            row.addView(actionButton(buttonText, onClick, minWidthDp = 176, minHeightDp = 88))
+            row.addView(actionButton(buttonText, onClick, minWidthDp = 128, minHeightDp = 56))
         }
         return row
     }
@@ -95,36 +147,41 @@ class SettingsCardFactory(private val activity: SettingsActivity) {
     fun actionButton(
         text: String,
         onClick: () -> Unit,
-        minWidthDp: Int = 170,
-        minHeightDp: Int = 92,
+        minWidthDp: Int = 128,
+        minHeightDp: Int = 56,
+        primary: Boolean = false,
     ): TextView = TextView(activity).apply {
         this.text = text
-        textSize = 19f
+        textSize = TEXT_SIZE_BODY
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         gravity = Gravity.CENTER
         includeFontPadding = false
         minWidth = dp(minWidthDp)
         minHeight = dp(minHeightDp)
-        setPadding(dp(24), dp(14), dp(24), dp(14))
-        setTextColor(ContextCompat.getColor(activity, R.color.settings_button_text))
-        background = ContextCompat.getDrawable(activity, R.drawable.settings_action_bg)
+        setPadding(dp(22), dp(12), dp(22), dp(12))
+        setTextColor(
+            ContextCompat.getColor(
+                activity,
+                if (primary) R.color.settings_primary_button_text else R.color.settings_button_text,
+            )
+        )
+        background = ContextCompat.getDrawable(
+            activity,
+            if (primary) R.drawable.settings_primary_action_bg else R.drawable.settings_action_bg,
+        )
         isClickable = true
         isFocusable = true
         setOnClickListener { onClick() }
     }
 
-    fun backButton(onClick: () -> Unit): TextView = TextView(activity).apply {
-        text = "←"
-        textSize = 26f
-        typeface = Typeface.DEFAULT_BOLD
-        gravity = Gravity.CENTER
-        includeFontPadding = false
-        minWidth = dp(72)
-        minHeight = dp(72)
-        setTextColor(ContextCompat.getColor(activity, R.color.settings_button_text))
+    fun backButton(onClick: () -> Unit): ImageView = ImageView(activity).apply {
+        contentDescription = "返回"
+        setImageResource(R.drawable.settings_icon_back)
+        scaleType = ImageView.ScaleType.CENTER
         background = ContextCompat.getDrawable(activity, R.drawable.settings_back_button_bg)
         isClickable = true
         isFocusable = true
+        layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
         setOnClickListener { onClick() }
     }
 
@@ -133,7 +190,7 @@ class SettingsCardFactory(private val activity: SettingsActivity) {
         subtitle: String,
         checked: Boolean,
         enabled: Boolean = true,
-        onCheckedChange: (Boolean) -> Unit
+        onCheckedChange: (Boolean) -> Unit,
     ): View {
         val row = cardRow().apply {
             alpha = if (enabled) 1f else 0.5f
@@ -142,6 +199,11 @@ class SettingsCardFactory(private val activity: SettingsActivity) {
         val switch = settingSwitch(checked, enabled, onCheckedChange)
         row.addView(texts)
         row.addView(switch)
+        if (enabled) {
+            row.isClickable = true
+            row.isFocusable = true
+            row.setOnClickListener { switch.performClick() }
+        }
         return row
     }
 
@@ -152,8 +214,8 @@ class SettingsCardFactory(private val activity: SettingsActivity) {
     ): CheckedTextView = CheckedTextView(activity).apply {
         isChecked = checked
         isEnabled = enabled
-        minWidth = dp(78)
-        minHeight = dp(40)
+        minWidth = dp(76)
+        minHeight = dp(42)
         background = ContextCompat.getDrawable(activity, R.drawable.settings_switch_selector)
         isClickable = true
         isFocusable = true
@@ -166,7 +228,7 @@ class SettingsCardFactory(private val activity: SettingsActivity) {
     }
 
     fun styleCheckBox(checkBox: CheckBox): CheckBox = checkBox.apply {
-        textSize = 20f
+        textSize = TEXT_SIZE_BODY
         typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         includeFontPadding = false
         minHeight = dp(48)
@@ -174,7 +236,7 @@ class SettingsCardFactory(private val activity: SettingsActivity) {
         buttonDrawable = ContextCompat.getDrawable(activity, R.drawable.settings_checkbox_selector)
         setCompoundDrawablePadding(dp(10))
         setTextColor(ContextCompat.getColor(activity, R.color.settings_title_primary))
-        setPadding(dp(2), dp(8), dp(18), dp(8))
+        setPadding(dp(2), dp(8), dp(16), dp(8))
     }
 
     fun styleSlider(seekBar: SeekBar): SeekBar = seekBar.apply {
@@ -183,21 +245,34 @@ class SettingsCardFactory(private val activity: SettingsActivity) {
         progressDrawable = ContextCompat.getDrawable(activity, R.drawable.settings_slider_progress)
         thumb = ContextCompat.getDrawable(activity, R.drawable.settings_slider_thumb)
         splitTrack = false
-        thumbOffset = dp(9)
-        setPadding(0, 0, 0, 0)
+        thumbOffset = dp(13)
+        setPadding(dp(14), 0, dp(14), 0)
+    }
+
+    fun dialogInputContainer(editText: EditText): View = FrameLayout(activity).apply {
+        setPadding(dp(24), dp(12), dp(24), dp(4))
+        editText.apply {
+            textSize = TEXT_SIZE_BODY
+            fontFeatureSettings = "tnum"
+            setTextColor(ContextCompat.getColor(activity, R.color.settings_title_primary))
+            setHintTextColor(ContextCompat.getColor(activity, R.color.text_hint))
+            background = ContextCompat.getDrawable(activity, R.drawable.settings_field_bg)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        addView(editText, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
     fun header(title: String, onBackClick: () -> Unit): View = LinearLayout(activity).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(0, dp(24), 0, dp(24))
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(104))
+        setPadding(0, dp(16), 0, dp(16))
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(88))
 
         addView(backButton(onBackClick))
         addView(TextView(activity).apply {
             text = title
-            textSize = 26f
-            typeface = Typeface.DEFAULT_BOLD
+            textSize = TEXT_SIZE_PAGE_TITLE
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             includeFontPadding = false
             setPadding(dp(20), 0, 0, 0)
             setTextColor(ContextCompat.getColor(activity, R.color.settings_title_primary))
@@ -205,7 +280,7 @@ class SettingsCardFactory(private val activity: SettingsActivity) {
     }
 
     fun styleFieldText(view: TextView, dropdown: Boolean) = view.apply {
-        textSize = 17f
+        textSize = TEXT_SIZE_BODY
         gravity = Gravity.CENTER_VERTICAL or Gravity.START
         includeFontPadding = false
         setTextColor(ContextCompat.getColor(activity, R.color.settings_title_primary))
@@ -215,7 +290,7 @@ class SettingsCardFactory(private val activity: SettingsActivity) {
     }
 
     fun styleSpinnerText(view: TextView, dropdown: Boolean) = view.apply {
-        textSize = 18f
+        textSize = TEXT_SIZE_BODY
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         includeFontPadding = false
         gravity = Gravity.CENTER_VERTICAL or Gravity.START
@@ -247,7 +322,7 @@ class SettingsCardFactory(private val activity: SettingsActivity) {
         private val labels: List<String>,
         selectedIndex: Int,
         private val onSelected: (Int) -> Unit,
-        private val canSelect: ((Int) -> Boolean)?
+        private val canSelect: ((Int) -> Boolean)?,
     ) : LinearLayout(activity) {
         private val labelView = TextView(activity)
         private val chevronView = ImageView(activity)
@@ -256,15 +331,16 @@ class SettingsCardFactory(private val activity: SettingsActivity) {
         init {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(64)
+            minimumHeight = dp(56)
             background = ContextCompat.getDrawable(activity, R.drawable.settings_field_bg)
             isClickable = true
             isFocusable = true
             setPadding(dp(18), dp(12), dp(14), dp(12))
 
             labelView.apply {
-                textSize = 18f
+                textSize = TEXT_SIZE_BODY
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                fontFeatureSettings = "tnum"
                 includeFontPadding = false
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
@@ -275,10 +351,9 @@ class SettingsCardFactory(private val activity: SettingsActivity) {
             chevronView.apply {
                 setImageResource(R.drawable.ic_expand_more)
                 imageTintList = ContextCompat.getColorStateList(activity, R.color.settings_spinner_chevron)
-                alpha = 0.9f
                 scaleType = ImageView.ScaleType.CENTER
             }
-            addView(chevronView, LayoutParams(dp(18), dp(18)).apply { marginStart = dp(10) })
+            addView(chevronView, LayoutParams(dp(20), dp(20)).apply { marginStart = dp(10) })
 
             updateSelection(currentIndex, notify = false)
             setOnClickListener { showPopup() }
@@ -297,8 +372,7 @@ class SettingsCardFactory(private val activity: SettingsActivity) {
                 isFocusable = true
                 isOutsideTouchable = true
                 setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
-                elevation = 0f
-                animationStyle = 0
+                elevation = dp(8).toFloat()
             }
             val content = buildPopupContent(popup::dismiss)
             popup.contentView = content
@@ -312,7 +386,7 @@ class SettingsCardFactory(private val activity: SettingsActivity) {
 
         private fun buildPopupContent(dismissPopup: () -> Unit): View {
             val root = FrameLayout(activity).apply {
-                setPadding(0, dp(8), 0, dp(8))
+                setPadding(0, dp(6), 0, dp(6))
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
             }
             val card = LinearLayout(activity).apply {
@@ -332,10 +406,10 @@ class SettingsCardFactory(private val activity: SettingsActivity) {
                 val row = LinearLayout(activity).apply {
                     orientation = HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    minimumHeight = dp(60)
+                    minimumHeight = dp(56)
                     isClickable = true
                     isFocusable = true
-                    setPadding(dp(18), dp(12), dp(18), dp(12))
+                    setPadding(dp(16), dp(12), dp(16), dp(12))
                     background = ContextCompat.getDrawable(
                         activity,
                         if (selected) R.drawable.settings_dropdown_row_selected_bg else R.drawable.settings_dropdown_row_bg
@@ -344,12 +418,18 @@ class SettingsCardFactory(private val activity: SettingsActivity) {
 
                 val textView = TextView(activity).apply {
                     this.text = text
-                    textSize = 21f
-                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    textSize = TEXT_SIZE_BODY
+                    typeface = Typeface.create(if (selected) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)
+                    fontFeatureSettings = "tnum"
                     includeFontPadding = false
                     maxLines = 2
                     ellipsize = android.text.TextUtils.TruncateAt.END
-                    setTextColor(ContextCompat.getColor(activity, R.color.settings_title_primary))
+                    setTextColor(
+                        ContextCompat.getColor(
+                            activity,
+                            if (selected) R.color.settings_accent else R.color.settings_title_primary,
+                        )
+                    )
                 }
                 row.addView(textView, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
@@ -373,11 +453,11 @@ class SettingsCardFactory(private val activity: SettingsActivity) {
                 container.addView(row, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 if (index != labels.lastIndex) {
                     container.addView(View(activity).apply {
-                        setBackgroundColor(ContextCompat.getColor(activity, R.color.settings_card_stroke))
-                        alpha = 0.35f
+                        setBackgroundColor(ContextCompat.getColor(activity, R.color.surface_divider))
+                        alpha = 0.5f
                     }, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
-                        marginStart = dp(18)
-                        marginEnd = dp(18)
+                        marginStart = dp(12)
+                        marginEnd = dp(12)
                     })
                 }
             }

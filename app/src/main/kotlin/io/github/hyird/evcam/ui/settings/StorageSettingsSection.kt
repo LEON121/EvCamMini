@@ -9,7 +9,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
-import androidx.core.content.ContextCompat
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.github.hyird.evcam.R
 import io.github.hyird.evcam.domain.settings.SettingsCategory
 import io.github.hyird.evcam.platform.settings.StorageCleanupSettings
@@ -37,6 +37,8 @@ class StorageSettingsSection(
         )
         val summaryText = header.getChildAt(1) as TextView
         row.addView(header)
+        row.addView(cards.divider(topMarginDp = 16, bottomMarginDp = 8))
+
         val locationRow = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         val app = activity.applicationContext
         var refreshJob: Job? = null
@@ -62,7 +64,9 @@ class StorageSettingsSection(
             }
         }
         row.addView(locationRow)
+        row.addView(cards.divider(topMarginDp = 8, bottomMarginDp = 8))
         row.addView(usbDetectionRow { refresh(detectUsb = true) })
+        row.addView(cards.divider(topMarginDp = 8, bottomMarginDp = 8))
         row.addView(reservedSpaceRow { refresh() })
         refresh()
         return row
@@ -72,14 +76,13 @@ class StorageSettingsSection(
         val row = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, cards.dp(8), 0, cards.dp(8))
+            setPadding(0, cards.dp(6), 0, cards.dp(6))
         }
-        row.addView(TextView(activity).apply {
-            text = "U盘检测"
-            textSize = 16f
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(cards.actionButton("检测", onDetect, minWidthDp = 140, minHeightDp = 72), LinearLayout.LayoutParams(cards.dp(140), ViewGroup.LayoutParams.WRAP_CONTENT))
+        row.addView(
+            cards.bodyLabel("U 盘检测与自定义路径"),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        row.addView(cards.actionButton("检测", onDetect, minWidthDp = 128, minHeightDp = 52))
         return row
     }
 
@@ -87,12 +90,10 @@ class StorageSettingsSection(
         val inputRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, cards.dp(8), 0, 0)
+            setPadding(0, cards.dp(6), 0, cards.dp(2))
         }
-        val label = TextView(activity).apply {
-            text = reserveLabel()
-            textSize = 16f
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
+        val label = cards.bodyLabel(reserveLabel()).apply {
+            fontFeatureSettings = "tnum"
         }
         inputRow.addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val reserve = cards.actionButton("设置", {
@@ -102,7 +103,7 @@ class StorageSettingsSection(
                 onChanged()
                 label.text = reserveLabel()
             }
-        }, minWidthDp = 140, minHeightDp = 72)
+        }, minWidthDp = 128, minHeightDp = 52)
         inputRow.addView(reserve)
         return inputRow
     }
@@ -118,10 +119,10 @@ class StorageSettingsSection(
             setText(previous.toString())
             selectAll()
         }
-        val dialog = AlertDialog.Builder(activity)
+        val dialog = MaterialAlertDialogBuilder(activity, R.style.Theme_Cam_MaterialAlertDialog)
             .setTitle("预留空间（GB）")
             .setMessage("请输入 0 至 $max。增大预留空间可能清理更多旧录像。设为 0 可关闭自动清理。")
-            .setView(input)
+            .setView(cards.dialogInputContainer(input))
             .setNegativeButton("取消", null)
             .setPositiveButton("保存", null)
             .show()
@@ -147,13 +148,12 @@ class StorageSettingsSection(
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
-            setPadding(0, cards.dp(8), 0, cards.dp(8))
+            setPadding(0, cards.dp(6), 0, cards.dp(6))
         }
-        row.addView(TextView(activity).apply {
-            text = "首选存储位置"
-            textSize = 16f
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(
+            cards.bodyLabel("首选存储位置"),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
         val dropdown = cards.dropdownField(
             labels = labels,
             selectedIndex = StoragePathHelper.preferredLocation(activity).ordinal,
@@ -168,9 +168,9 @@ class StorageSettingsSection(
                 CameraServiceCommands.notifySettingsChanged(activity, SettingsCategory.STORAGE)
                 onChanged()
             },
-            widthDp = 240,
+            widthDp = 260,
         )
-        row.addView(dropdown, LinearLayout.LayoutParams(cards.dp(240), ViewGroup.LayoutParams.WRAP_CONTENT))
+        row.addView(dropdown, LinearLayout.LayoutParams(cards.dp(260), ViewGroup.LayoutParams.WRAP_CONTENT))
         row.setOnClickListener { dropdown.performClick() }
         return row
     }

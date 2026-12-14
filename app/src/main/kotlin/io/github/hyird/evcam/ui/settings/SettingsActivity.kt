@@ -89,25 +89,27 @@ class SettingsActivity : AppCompatActivity() {
     private fun createPage(title: String, onBackClick: () -> Unit, contentView: View): View {
         val page = FrameLayout(this).apply {
             background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.settings_page_bg)
-            clipChildren = false
-            clipToPadding = false
         }
-        page.addView(createDecorLayer())
 
+        val columnWidth = contentColumnWidthPx()
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipToPadding = false
-            clipChildren = false
-            setPadding(0, dp(20), 0, dp(24))
+            setPadding(0, dp(16), 0, dp(24))
         }
-        page.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
-            leftMargin = pageHorizontalMargin()
-            rightMargin = pageHorizontalMargin()
-        })
+        page.addView(
+            column,
+            FrameLayout.LayoutParams(columnWidth, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER_HORIZONTAL).apply {
+                if (columnWidth == ViewGroup.LayoutParams.MATCH_PARENT) {
+                    leftMargin = dp(48)
+                    rightMargin = dp(48)
+                }
+            },
+        )
 
         column.addView(cards.header(title, onBackClick))
         column.addView(contentView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
-            topMargin = dp(8)
+            topMargin = dp(4)
         })
         return page
     }
@@ -121,7 +123,6 @@ class SettingsActivity : AppCompatActivity() {
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 0, 0, 0)
         }
         scroll.addView(content)
         homeScope.launch {
@@ -133,26 +134,33 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun bindHomeContent(content: LinearLayout, modelId: String) {
-        content.addView(generalSection.versionCard())
-        content.addView(generalSection.keepAliveStatusCard())
+        content.addView(cards.sectionHeader("录制与车辆", first = true))
         val recordingCard = cards.cardContainer()
         content.addView(generalSection.vehicleModelCard(modelId) { recordingSection.bind(recordingCard) })
-        content.addView(cards.entryCard(
-            title = "权限设置",
-            subtitle = "ADB 一键获取、系统白名单、电池优化、悬浮窗、无障碍等",
-            buttonText = "进入 →",
-            onClick = { showPermissionPage() }
-        ))
-        content.addView(generalSection.logExportCard())
         content.addView(generalSection.startupSwitchCard())
         content.addView(generalSection.recordingSwitchCard())
         recordingSection.bind(recordingCard)
         content.addView(recordingCard)
+
+        content.addView(cards.sectionHeader("存储管理"))
         content.addView(storageCleanupCard())
+
+        content.addView(cards.sectionHeader("驾驶辅助与画面"))
         content.addView(signalSection.customKeyCard())
         content.addView(avoidanceBehaviorCard())
         content.addView(fisheyeSwitchCard())
         content.addView(signalSection.blindSpotCard())
+
+        content.addView(cards.sectionHeader("系统与诊断"))
+        content.addView(cards.entryCard(
+            title = "权限设置",
+            subtitle = "ADB 一键获取、系统白名单、电池优化、悬浮窗与无障碍服务",
+            buttonText = "进入",
+            onClick = { showPermissionPage() }
+        ))
+        content.addView(generalSection.keepAliveStatusCard())
+        content.addView(generalSection.logExportCard())
+        content.addView(generalSection.versionCard())
     }
 
     private fun storageCleanupCard(): View = storageSection.create()
@@ -161,44 +169,16 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun fisheyeSwitchCard(): View = fisheyeSection.create()
 
+    private fun contentColumnWidthPx(): Int {
+        val screenWidth = resources.displayMetrics.widthPixels
+        val maxContentWidth = dp(960)
+        val minHorizontalMargin = dp(48)
+        return if (screenWidth - minHorizontalMargin * 2 > maxContentWidth) {
+            maxContentWidth
+        } else {
+            ViewGroup.LayoutParams.MATCH_PARENT
+        }
+    }
+
     private fun dp(value: Int): Int = cards.dp(value)
-
-    private fun pageHorizontalMargin(): Int = dp(80)
-
-    private fun createDecorLayer(): View = FrameLayout(this).apply {
-        layoutParams = FrameLayout.LayoutParams(dp(560), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)
-        clipChildren = false
-        clipToPadding = false
-
-        addView(View(context).apply {
-            background = circleDrawable(ContextCompat.getColor(this@SettingsActivity, R.color.settings_decor_primary))
-        }, FrameLayout.LayoutParams(dp(420), dp(420)).apply {
-            gravity = Gravity.END or Gravity.TOP
-            topMargin = dp(-60)
-            rightMargin = dp(-120)
-        })
-
-        addView(View(context).apply {
-            background = circleDrawable(ContextCompat.getColor(this@SettingsActivity, R.color.settings_decor_secondary))
-        }, FrameLayout.LayoutParams(dp(260), dp(260)).apply {
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            rightMargin = dp(24)
-        })
-
-        addView(View(context).apply {
-            background = ContextCompat.getDrawable(this@SettingsActivity, R.drawable.settings_right_decor_bg)
-            rotation = -16f
-            alpha = 0.55f
-            translationX = dp(44).toFloat()
-            translationY = dp(220).toFloat()
-        }, FrameLayout.LayoutParams(dp(280), dp(110)).apply {
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            rightMargin = dp(12)
-        })
-    }
-
-    private fun circleDrawable(color: Int) = android.graphics.drawable.GradientDrawable().apply {
-        shape = android.graphics.drawable.GradientDrawable.OVAL
-        setColor(color)
-    }
 }

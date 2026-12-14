@@ -7,8 +7,6 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.content.ContextCompat
-import io.github.hyird.evcam.R
 import io.github.hyird.evcam.domain.settings.FisheyeParams
 import java.util.Locale
 
@@ -28,6 +26,7 @@ class FisheyeSettingsSection(
         )
         val summaryText = header.getChildAt(1) as TextView
         row.addView(header)
+        row.addView(cards.divider(topMarginDp = 16, bottomMarginDp = 6))
 
         val previewContainer = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -40,9 +39,26 @@ class FisheyeSettingsSection(
 
         fun rebuildPreviewParams() {
             previewContainer.removeAllViews()
-            previewContainer.addView(importPreviewAvmButton { rebuildPreviewParams() })
-            previewContainer.addView(resetPreviewButton { rebuildPreviewParams() })
-            controller.previewIndices.forEach { index -> previewContainer.addView(previewParamRow(index) { updateSummary() }) }
+            previewContainer.addView(
+                actionPairRow(
+                    primaryLabel = "导入 AVM 960 内参",
+                    onPrimary = {
+                        controller.importPreviewAvm960Params()
+                        Toast.makeText(activity, "预览/录制 AVM 960 内参已导入", Toast.LENGTH_SHORT).show()
+                        rebuildPreviewParams()
+                    },
+                    secondaryLabel = "恢复默认参数",
+                    onSecondary = {
+                        controller.resetPreviewParams()
+                        Toast.makeText(activity, "预览/录制鱼眼参数已恢复默认", Toast.LENGTH_SHORT).show()
+                        rebuildPreviewParams()
+                    },
+                )
+            )
+            controller.previewIndices.forEach { index ->
+                previewContainer.addView(cards.divider(topMarginDp = 12, bottomMarginDp = 12))
+                previewContainer.addView(previewParamRow(index) { updateSummary() })
+            }
             updateSummary()
         }
 
@@ -61,8 +77,8 @@ class FisheyeSettingsSection(
     fun createBlindSpot(): View {
         val section = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(12), 0, 0)
         }
+        section.addView(cards.divider(topMarginDp = 18, bottomMarginDp = 16))
         val header = cards.cardTexts(
             "补盲鱼眼矫正",
             controller.blindSpotSubtitle(),
@@ -81,9 +97,26 @@ class FisheyeSettingsSection(
 
         fun rebuildBlindSpotParams() {
             blindSpotContainer.removeAllViews()
-            blindSpotContainer.addView(importBlindSpotAvmButton { rebuildBlindSpotParams() })
-            blindSpotContainer.addView(resetBlindSpotButton { rebuildBlindSpotParams() })
-            controller.blindSpotIndices.forEach { index -> blindSpotContainer.addView(blindSpotParamRow(index) { updateSummary() }) }
+            blindSpotContainer.addView(
+                actionPairRow(
+                    primaryLabel = "导入补盲 AVM 960 内参",
+                    onPrimary = {
+                        controller.importBlindSpotAvm960Params()
+                        Toast.makeText(activity, "补盲 AVM 960 内参已导入", Toast.LENGTH_SHORT).show()
+                        rebuildBlindSpotParams()
+                    },
+                    secondaryLabel = "恢复默认参数",
+                    onSecondary = {
+                        controller.resetBlindSpotParams()
+                        Toast.makeText(activity, "补盲鱼眼参数已恢复默认", Toast.LENGTH_SHORT).show()
+                        rebuildBlindSpotParams()
+                    },
+                )
+            )
+            controller.blindSpotIndices.forEach { index ->
+                blindSpotContainer.addView(cards.divider(topMarginDp = 12, bottomMarginDp = 12))
+                blindSpotContainer.addView(blindSpotParamRow(index) { updateSummary() })
+            }
             updateSummary()
         }
 
@@ -111,11 +144,10 @@ class FisheyeSettingsSection(
         toastText: (Boolean) -> String,
     ): View {
         val enableRow = cards.switchRow()
-        enableRow.addView(TextView(activity).apply {
-            text = label
-            textSize = 16f
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        enableRow.addView(
+            cards.bodyLabel(label),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
         val enableSwitch = cards.settingSwitch(checked) { enabled ->
             onEnabled(enabled)
             paramsContainer.visibility = if (enabled) View.VISIBLE else View.GONE
@@ -125,36 +157,29 @@ class FisheyeSettingsSection(
         return enableRow
     }
 
-    private fun resetPreviewButton(onReset: () -> Unit): View = actionButton("恢复预览/录制默认参数", {
-        controller.resetPreviewParams()
-        Toast.makeText(activity, "预览/录制鱼眼参数已恢复默认", Toast.LENGTH_SHORT).show()
-        onReset()
-    })
-
-    private fun importPreviewAvmButton(onImport: () -> Unit): View = actionButton("导入预览/录制 AVM 960 内参", {
-        controller.importPreviewAvm960Params()
-        Toast.makeText(activity, "预览/录制 AVM 960 内参已导入", Toast.LENGTH_SHORT).show()
-        onImport()
-    })
-
-    private fun resetBlindSpotButton(onReset: () -> Unit): View = actionButton("恢复补盲鱼眼默认参数", {
-        controller.resetBlindSpotParams()
-        Toast.makeText(activity, "补盲鱼眼参数已恢复默认", Toast.LENGTH_SHORT).show()
-        onReset()
-    })
-
-    private fun importBlindSpotAvmButton(onImport: () -> Unit): View = actionButton("导入补盲 AVM 960 内参", {
-        controller.importBlindSpotAvm960Params()
-        Toast.makeText(activity, "补盲 AVM 960 内参已导入", Toast.LENGTH_SHORT).show()
-        onImport()
-    })
-
-    private fun actionButton(label: String, onClick: () -> Unit): View =
-        cards.actionButton(label, onClick, minWidthDp = 220, minHeightDp = 80).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(80)).apply {
-                setMargins(0, dp(8), 0, dp(8))
-            }
+    private fun actionPairRow(
+        primaryLabel: String,
+        onPrimary: () -> Unit,
+        secondaryLabel: String,
+        onSecondary: () -> Unit,
+    ): View = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(10)
+            bottomMargin = dp(6)
         }
+        addView(
+            cards.actionButton(primaryLabel, onPrimary, minWidthDp = 0, minHeightDp = 52),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(12)
+            },
+        )
+        addView(
+            cards.actionButton(secondaryLabel, onSecondary, minWidthDp = 0, minHeightDp = 52),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+    }
 
     private fun previewParamRow(index: Int, onChanged: () -> Unit): View {
         val params = controller.previewParams(index)
@@ -184,19 +209,18 @@ class FisheyeSettingsSection(
     ): View {
         val line = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(8), 0, dp(4))
+            setPadding(0, dp(4), 0, dp(4))
         }
         val title = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(8))
         }
-        title.addView(TextView(activity).apply {
-            text = "${params.label} 摄像头"
-            textSize = 16f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        title.addView(cards.actionButton("预览", onPreview, minWidthDp = 96, minHeightDp = 64), LinearLayout.LayoutParams(dp(96), dp(64)))
+        title.addView(
+            cards.bodyLabel("${params.label} 摄像头", bold = true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        title.addView(cards.actionButton("预览", onPreview, minWidthDp = 104, minHeightDp = 48))
         line.addView(title)
 
         var current = params
@@ -227,14 +251,11 @@ class FisheyeSettingsSection(
         val row = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(6), 0, dp(6))
+            setPadding(0, dp(4), 0, dp(4))
         }
         var displayValue = formatParam(value)
-        val valueText = TextView(activity).apply {
-            text = "$label $displayValue"
-            textSize = 16f
-            includeFontPadding = false
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
+        val valueText = cards.bodyLabel("$label  $displayValue").apply {
+            fontFeatureSettings = "tnum"
         }
         val seekBar = cards.styleSlider(SeekBar(activity).apply {
             max = 1000
@@ -247,7 +268,7 @@ class FisheyeSettingsSection(
                     val next = formatParam(min + (rangeMax - min) * progress / 1000f)
                     if (next == displayValue) return
                     displayValue = next
-                    valueText.text = "$label $next"
+                    valueText.text = "$label  $next"
                     onChanged(next.toFloat())
                     if (!dragging) updateSummary()
                 }
@@ -262,8 +283,8 @@ class FisheyeSettingsSection(
                 }
             })
         })
-        row.addView(valueText, LinearLayout.LayoutParams(dp(104), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            rightMargin = dp(14)
+        row.addView(valueText, LinearLayout.LayoutParams(dp(156), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            rightMargin = dp(12)
         })
         row.addView(seekBar, LinearLayout.LayoutParams(0, dp(40), 1f))
         return row

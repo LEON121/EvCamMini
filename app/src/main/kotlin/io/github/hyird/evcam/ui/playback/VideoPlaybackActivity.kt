@@ -7,11 +7,14 @@ import android.content.IntentFilter
 import android.os.Bundle
 import android.view.View
 import android.widget.Toast
+import android.content.res.ColorStateList
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.widget.ImageViewCompat
 import androidx.recyclerview.widget.GridLayoutManager
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.github.hyird.evcam.R
 import io.github.hyird.evcam.databinding.ActivityVideoPlaybackBinding
 import io.github.hyird.evcam.media.playback.PlaybackCacheEvents
@@ -198,7 +201,7 @@ class VideoPlaybackActivity : AppCompatActivity() {
             return
         }
         playerController.pausePlayback()
-        deleteDialog = AlertDialog.Builder(this)
+        deleteDialog = MaterialAlertDialogBuilder(this, R.style.Theme_Cam_MaterialAlertDialog)
             .setTitle("删除视频")
             .setMessage("确定删除当前视频？删除后无法恢复。")
             .setNegativeButton("取消", null)
@@ -231,14 +234,26 @@ class VideoPlaybackActivity : AppCompatActivity() {
 
     private fun updateTabs() {
         val selectedBg = R.drawable.playback_tab_checked_bg
+        val unselectedBg = R.drawable.playback_tab_unselected_bg
         val accent = ContextCompat.getColor(this, R.color.playback_accent)
         val normal = ContextCompat.getColor(this, R.color.text_secondary)
+        val normalSelected = playbackMode == PlaybackMode.NORMAL
+        val photoSelected = playbackMode == PlaybackMode.PHOTO
 
-        binding.tabNormalVideo.setBackgroundResource(if (playbackMode == PlaybackMode.NORMAL) selectedBg else 0)
-        binding.tabPhoto.setBackgroundResource(if (playbackMode == PlaybackMode.PHOTO) selectedBg else 0)
-        binding.tabNormalVideo.getChildAt(0)?.visibility = if (playbackMode == PlaybackMode.NORMAL) View.VISIBLE else View.INVISIBLE
-        binding.toolbarTitle.setTextColor(if (playbackMode == PlaybackMode.NORMAL) accent else normal)
-        binding.tabPhotoText.setTextColor(if (playbackMode == PlaybackMode.PHOTO) accent else normal)
+        binding.tabNormalVideo.setBackgroundResource(if (normalSelected) selectedBg else unselectedBg)
+        binding.tabPhoto.setBackgroundResource(if (photoSelected) selectedBg else unselectedBg)
+        binding.tabNormalVideoIndicator.visibility = if (normalSelected) View.VISIBLE else View.INVISIBLE
+        binding.tabPhotoIndicator.visibility = if (photoSelected) View.VISIBLE else View.INVISIBLE
+        binding.toolbarTitle.setTextColor(if (normalSelected) accent else normal)
+        binding.tabPhotoText.setTextColor(if (photoSelected) accent else normal)
+        ImageViewCompat.setImageTintList(
+            binding.tabNormalVideoIcon,
+            ColorStateList.valueOf(if (normalSelected) accent else normal),
+        )
+        ImageViewCompat.setImageTintList(
+            binding.tabPhotoIcon,
+            ColorStateList.valueOf(if (photoSelected) accent else normal),
+        )
         binding.emptyText.text = when (playbackMode) {
             PlaybackMode.NORMAL -> "暂无循环录像"
             PlaybackMode.PHOTO -> "暂无图片"

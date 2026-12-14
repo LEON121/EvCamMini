@@ -1,6 +1,5 @@
 package io.github.hyird.evcam.ui.settings
 
-import android.app.AlertDialog
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -8,9 +7,9 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.SeekBar
-import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.github.hyird.evcam.R
 import io.github.hyird.evcam.domain.settings.SettingsCategory
 import io.github.hyird.evcam.platform.log.AppLog
@@ -80,29 +79,31 @@ class SignalSettingsSection(
         propIdReader: () -> Int,
         propIdWriter: (Int) -> Unit,
         enabledWriter: (Boolean) -> Unit,
-        extraContent: (() -> View)? = null
+        extraContent: (() -> View)? = null,
     ): View {
         val row = cards.cardContainer()
-        row.addView(cards.cardTexts(title, subtitle, useWeight = false))
+        val headerRow = cards.inlineRow()
+        headerRow.addView(cards.cardTexts(title, subtitle))
+
         val propEdit = EditText(activity).apply {
             setText(propId.toString())
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
             setSingleLine(true)
-            textSize = 16f
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
-            setHintTextColor(ContextCompat.getColor(activity, R.color.text_secondary))
+            textSize = SettingsCardFactory.TEXT_SIZE_BODY
+            fontFeatureSettings = "tnum"
+            gravity = Gravity.CENTER
+            minHeight = dp(52)
+            setTextColor(ContextCompat.getColor(activity, R.color.settings_title_primary))
+            setHintTextColor(ContextCompat.getColor(activity, R.color.text_hint))
             hint = defaultPropId.toString()
             setBackgroundResource(R.drawable.settings_field_bg)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setPadding(dp(14), dp(10), dp(14), dp(10))
         }
         val switch = cards.settingSwitch(checked) { }
-        val controls = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        controls.addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
-        controls.addView(propEdit, LinearLayout.LayoutParams(dp(150), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(12) })
-        controls.addView(switch)
+        headerRow.addView(propEdit, LinearLayout.LayoutParams(dp(168), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = dp(16)
+        })
+        headerRow.addView(switch)
 
         fun saveAndRefresh(showToast: Boolean): Boolean {
             val inputPropId = propEdit.text?.toString()?.trim()?.toIntOrNull()
@@ -120,7 +121,7 @@ class SignalSettingsSection(
             return true
         }
 
-        row.addView(controls)
+        row.addView(headerRow)
         val extraView by lazy { extraContent?.invoke()?.also { row.addView(it) } }
         if (checked) extraView?.visibility = View.VISIBLE
         switch.setOnClickListener {
@@ -139,13 +140,11 @@ class SignalSettingsSection(
     private fun hideDelayRow(): View {
         val container = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(12), 0, 0)
         }
+        container.addView(cards.divider(topMarginDp = 18, bottomMarginDp = 14))
         val current = BlindSpotSettings.hideDelaySeconds(activity)
-        val label = TextView(activity).apply {
-            text = "关闭延迟：${current} 秒"
-            textSize = 16f
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
+        val label = cards.bodyLabel("关闭延迟：${current} 秒").apply {
+            fontFeatureSettings = "tnum"
         }
         container.addView(label)
         val minDelay = BlindSpotSettings.MIN_HIDE_DELAY_SECONDS
@@ -153,7 +152,6 @@ class SignalSettingsSection(
         val slider = SeekBar(activity).apply {
             max = maxDelay - minDelay
             progress = current - minDelay
-            setPadding(0, dp(8), 0, dp(8))
         }
         cards.styleSlider(slider)
         slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -171,12 +169,13 @@ class SignalSettingsSection(
         label.setOnClickListener {
             val input = EditText(activity).apply {
                 inputType = InputType.TYPE_CLASS_NUMBER
+                setSingleLine(true)
                 setText((slider.progress + minDelay).toString())
                 selectAll()
             }
-            AlertDialog.Builder(activity)
+            MaterialAlertDialogBuilder(activity, R.style.Theme_Cam_MaterialAlertDialog)
                 .setTitle("关闭延迟（秒）")
-                .setView(input)
+                .setView(cards.dialogInputContainer(input))
                 .setPositiveButton("确定") { _, _ ->
                     val v = input.text.toString().toIntOrNull() ?: return@setPositiveButton
                     val clamped = v.coerceIn(minDelay, maxDelay)
@@ -189,8 +188,8 @@ class SignalSettingsSection(
                 .show()
         }
         container.addView(slider, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-        ))
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(40),
+        ).apply { topMargin = dp(8) })
         return container
     }
 

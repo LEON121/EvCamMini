@@ -1,6 +1,5 @@
 package io.github.hyird.evcam.ui.settings
 
-import android.app.AlertDialog
 import android.hardware.display.DisplayManager
 import android.text.InputType
 import android.util.Size
@@ -11,9 +10,8 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.SeekBar
-import android.widget.TextView
 import android.widget.Toast
-import androidx.core.content.ContextCompat
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.github.hyird.evcam.R
 import io.github.hyird.evcam.domain.settings.SettingsCategory
 import io.github.hyird.evcam.platform.settings.BlindSpotSettings
@@ -28,8 +26,8 @@ internal class BlindSpotSecondaryDisplaySettingsSection(
     fun create(): View {
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(12), 0, 0)
         }
+        card.addView(cards.divider(topMarginDp = 18, bottomMarginDp = 16))
         card.addView(cards.cardTexts(
             title = "副屏补盲",
             subtitle = "补盲触发时在副屏指定位置同步显示补盲画面",
@@ -48,11 +46,10 @@ internal class BlindSpotSecondaryDisplaySettingsSection(
 
     private fun enableRow(paramsContainer: LinearLayout): View {
         val row = cards.switchRow()
-        row.addView(TextView(activity).apply {
-            text = "启用副屏补盲"
-            textSize = 16f
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(
+            cards.bodyLabel("启用副屏补盲"),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
         val switch = cards.settingSwitch(BlindSpotSettings.isSecondaryDisplayEnabled(activity)) { enabled ->
             BlindSpotSettings.setSecondaryDisplayEnabled(activity, enabled)
             if (enabled) {
@@ -102,18 +99,13 @@ internal class BlindSpotSecondaryDisplaySettingsSection(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(8), 0, dp(8))
         }
-        row.addView(TextView(activity).apply {
-            text = "副屏"
-            textSize = 16f
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(
+            cards.bodyLabel("副屏"),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
 
         if (displays.isEmpty()) {
-            row.addView(TextView(activity).apply {
-                text = "未检测到副屏"
-                textSize = 16f
-                setTextColor(ContextCompat.getColor(activity, R.color.text_secondary))
-            })
+            row.addView(cards.metaLabel("未检测到副屏"))
         } else {
             val labels = displays.mapTo(mutableListOf()) { it.label }
             if (selectedIndex < 0) labels.add("请选择副屏")
@@ -143,11 +135,10 @@ internal class BlindSpotSecondaryDisplaySettingsSection(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(8), 0, dp(8))
         }
-        row.addView(TextView(activity).apply {
-            text = "旋转角度"
-            textSize = 16f
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(
+            cards.bodyLabel("旋转角度"),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
 
         val dropdown = cards.dropdownField(
             labels = labels,
@@ -168,13 +159,10 @@ internal class BlindSpotSecondaryDisplaySettingsSection(
         val row = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(6), 0, dp(6))
+            setPadding(0, dp(4), 0, dp(4))
         }
-        val valueLabel = TextView(activity).apply {
-            text = "$label  $clampedValue"
-            textSize = 16f
-            includeFontPadding = false
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
+        val valueLabel = cards.bodyLabel("$label  $clampedValue").apply {
+            fontFeatureSettings = "tnum"
         }
         val seekBar = cards.styleSlider(SeekBar(activity).apply {
             this.max = clampedMax - min
@@ -193,12 +181,13 @@ internal class BlindSpotSecondaryDisplaySettingsSection(
         valueLabel.setOnClickListener {
             val input = EditText(activity).apply {
                 inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
+                setSingleLine(true)
                 setText((seekBar.progress + min).toString())
                 selectAll()
             }
-            AlertDialog.Builder(activity)
+            MaterialAlertDialogBuilder(activity, R.style.Theme_Cam_MaterialAlertDialog)
                 .setTitle(label)
-                .setView(input)
+                .setView(cards.dialogInputContainer(input))
                 .setPositiveButton("确定") { _, _ ->
                     val v = input.text.toString().toIntOrNull() ?: return@setPositiveButton
                     val clamped = v.coerceIn(min, clampedMax)
@@ -209,8 +198,8 @@ internal class BlindSpotSecondaryDisplaySettingsSection(
                 .setNegativeButton("取消", null)
                 .show()
         }
-        row.addView(valueLabel, LinearLayout.LayoutParams(dp(110), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            marginEnd = dp(10)
+        row.addView(valueLabel, LinearLayout.LayoutParams(dp(156), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = dp(12)
         })
         row.addView(seekBar, LinearLayout.LayoutParams(0, dp(40), 1f))
         return row
@@ -218,11 +207,10 @@ internal class BlindSpotSecondaryDisplaySettingsSection(
 
     private fun borderRow(): View {
         val row = cards.switchRow()
-        row.addView(TextView(activity).apply {
-            text = "白色边框"
-            textSize = 16f
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(
+            cards.bodyLabel("白色边框"),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
         val switch = cards.settingSwitch(BlindSpotSettings.isSecondaryDisplayBorderEnabled(activity)) { enabled ->
             BlindSpotSettings.setSecondaryDisplayBorderEnabled(activity, enabled)
             notifyChanged()
@@ -234,9 +222,9 @@ internal class BlindSpotSecondaryDisplaySettingsSection(
     private fun previewButton(): View = cards.actionButton("预览副屏补盲", {
         CameraServiceCommands.showBlindSpotPreview(activity, "left")
         Toast.makeText(activity, "已触发补盲预览", Toast.LENGTH_SHORT).show()
-    }, minWidthDp = 220, minHeightDp = 80).apply {
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(80)).apply {
-            setMargins(0, dp(8), 0, dp(8))
+    }, minWidthDp = 180, minHeightDp = 52).apply {
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(10)
         }
     }
 

@@ -26,7 +26,10 @@ internal data class PermissionLogViews(val container: ScrollView, val text: Text
 
 internal class PermissionDialogViews(private val context: Context) {
     fun rootScroll(): ScrollView = ScrollView(context).apply {
-        setBackgroundColor(color(R.color.page_background))
+        isVerticalScrollBarEnabled = false
+        overScrollMode = View.OVER_SCROLL_NEVER
+        clipToPadding = false
+        setPadding(0, 0, 0, dp(32))
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     }
 
@@ -37,103 +40,144 @@ internal class PermissionDialogViews(private val context: Context) {
 
     fun permissionRow(
         title: String,
+        grantedProvider: () -> Boolean,
         subtitleProvider: () -> String,
         refreshers: MutableList<() -> Unit>,
         buttonText: String = "去授权",
         onClick: () -> Unit,
-    ): View = cardRow(title, subtitleProvider(), buttonText, onClick).also { row ->
+    ): View {
+        val granted = grantedProvider()
+        val row = cardRow(title, subtitleProvider(), granted, buttonText, onClick)
         val statusView = (((row as? LinearLayout)?.getChildAt(0) as? LinearLayout)?.getChildAt(1) as? TextView)
-        refreshers.add { statusView?.text = subtitleProvider() }
+        refreshers.add {
+            val isGranted = grantedProvider()
+            statusView?.text = subtitleProvider()
+            statusView?.setTextColor(statusColor(isGranted))
+        }
+        return row
     }
 
-    fun cardRow(title: String, subtitle: String, buttonText: String?, onClick: (() -> Unit)?): View {
+    fun cardRow(
+        title: String,
+        subtitle: String,
+        granted: Boolean? = null,
+        buttonText: String? = null,
+        onClick: (() -> Unit)? = null,
+    ): View {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            background = cardBackground()
+            setPadding(dp(28), dp(22), dp(28), dp(22))
+            background = ContextCompat.getDrawable(context, R.drawable.settings_card_bg)
+            minimumHeight = dp(96)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(8)
+                bottomMargin = dp(12)
             }
         }
         val texts = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(20)
+            }
         }
         texts.addView(cardTitle(title))
-        texts.addView(cardSubtitle(subtitle))
+        texts.addView(cardSubtitle(subtitle).apply {
+            if (granted != null) setTextColor(statusColor(granted))
+        })
         row.addView(texts)
-        if (buttonText != null && onClick != null) row.addView(button(buttonText, color(R.color.button_background)).apply { setOnClickListener { onClick() } })
+        if (buttonText != null && onClick != null) {
+            row.addView(button(buttonText, primary = false).apply {
+                minWidth = dp(128)
+                setOnClickListener { onClick() }
+            })
+        }
         return row
     }
 
     fun verticalCard(): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(16), dp(16), dp(16), dp(16))
-        background = cardBackground()
+        setPadding(dp(28), dp(22), dp(28), dp(22))
+        background = ContextCompat.getDrawable(context, R.drawable.settings_card_bg)
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(16)
+            bottomMargin = dp(14)
         }
     }
 
-    fun button(textValue: String, colorValue: Int): Button = Button(context).apply {
+    fun button(textValue: String, primary: Boolean = false): Button = Button(context).apply {
         text = textValue
-        textSize = 16f
-        minHeight = dp(72)
-        setTextColor(color(R.color.settings_button_text))
-        background = cardBackground()
-        setPadding(dp(18), dp(12), dp(18), dp(12))
+        isAllCaps = false
+        textSize = SettingsCardFactory.TEXT_SIZE_BODY
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        includeFontPadding = false
+        minHeight = dp(56)
+        minimumHeight = dp(56)
+        stateListAnimator = null
+        setTextColor(
+            color(if (primary) R.color.settings_primary_button_text else R.color.settings_button_text)
+        )
+        background = ContextCompat.getDrawable(
+            context,
+            if (primary) R.drawable.settings_primary_action_bg else R.drawable.settings_action_bg,
+        )
+        setPadding(dp(22), dp(12), dp(22), dp(12))
     }
 
     fun title(textValue: String): TextView = TextView(context).apply {
         text = textValue
         setTextColor(color(R.color.settings_title_primary))
-        textSize = 26f
+        textSize = SettingsCardFactory.TEXT_SIZE_TITLE
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        setPadding(0, 0, 0, dp(16))
+        includeFontPadding = false
+        setPadding(0, 0, 0, dp(12))
     }
 
     fun description(textValue: String): TextView = TextView(context).apply {
         text = textValue
-        setTextColor(color(R.color.text_secondary))
-        textSize = 14f
-        setPadding(0, 0, 0, dp(16))
+        setTextColor(color(R.color.settings_title_secondary))
+        textSize = SettingsCardFactory.TEXT_SIZE_META
+        includeFontPadding = false
+        setPadding(dp(4), dp(4), dp(4), dp(16))
     }
 
     fun sectionTitle(textValue: String): TextView = TextView(context).apply {
         text = textValue
-        setTextColor(color(R.color.settings_title_primary))
-        textSize = 22f
+        setTextColor(color(R.color.settings_title_secondary))
+        textSize = SettingsCardFactory.TEXT_SIZE_META
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        setPadding(0, dp(8), 0, dp(12))
+        includeFontPadding = false
+        setPadding(dp(4), dp(20), dp(4), dp(12))
     }
 
     fun cardTitle(textValue: String): TextView = TextView(context).apply {
         text = textValue
         setTextColor(color(R.color.settings_title_primary))
-        textSize = 22f
+        textSize = SettingsCardFactory.TEXT_SIZE_TITLE
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        includeFontPadding = false
     }
 
     fun cardSubtitle(textValue: String): TextView = TextView(context).apply {
         text = textValue
         setTextColor(color(R.color.settings_title_secondary))
-        textSize = 20f
-        setPadding(0, dp(3), 0, dp(8))
+        textSize = SettingsCardFactory.TEXT_SIZE_META
+        includeFontPadding = false
+        setLineSpacing(dp(4).toFloat(), 1.0f)
+        setPadding(0, dp(6), 0, 0)
     }
 
     fun logView(): PermissionLogViews {
         val text = TextView(context).apply {
-            setTextColor(color(R.color.text_primary))
-            textSize = 12f
+            setTextColor(color(R.color.settings_title_primary))
+            textSize = SettingsCardFactory.TEXT_SIZE_META
             typeface = Typeface.MONOSPACE
+            setLineSpacing(dp(3).toFloat(), 1.0f)
         }
         val scroll = ScrollView(context).apply {
             visibility = View.GONE
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            setBackgroundColor(color(R.color.page_background))
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = ContextCompat.getDrawable(context, R.drawable.settings_field_bg)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(220)).apply {
-                topMargin = dp(12)
+                topMargin = dp(14)
             }
             addView(text)
         }
@@ -142,9 +186,12 @@ internal class PermissionDialogViews(private val context: Context) {
 
     fun cardBackground(): GradientDrawable = GradientDrawable().apply {
         setColor(color(R.color.settings_card_background))
-        cornerRadius = dp(12).toFloat()
+        cornerRadius = dp(16).toFloat()
         setStroke(dp(1), color(R.color.settings_card_stroke))
     }
+
+    private fun statusColor(granted: Boolean): Int =
+        color(if (granted) R.color.status_success else R.color.status_warning)
 
     fun color(resId: Int): Int = ContextCompat.getColor(context, resId)
 

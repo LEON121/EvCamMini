@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="@color/playback_accent" />
-    <corners android:radius="4dp" />
-</shape>
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="@color/settings_primary_button_ripple">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/playback_accent" />
+            <corners android:radius="14dp" />
+        </shape>
+    </item>
+</ripple>

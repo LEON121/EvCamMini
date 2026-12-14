@@ -6,9 +6,6 @@ import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import android.widget.TextView
-import androidx.core.content.ContextCompat
-import io.github.hyird.evcam.R
 import io.github.hyird.evcam.domain.settings.AvoidanceBehaviors
 import io.github.hyird.evcam.domain.settings.SettingsCategory
 import io.github.hyird.evcam.platform.log.AppLog
@@ -27,7 +24,9 @@ class AvoidanceSettingsSection(
             0,
             useWeight = false
         ))
+        row.addView(cards.divider(topMarginDp = 16, bottomMarginDp = 10))
         row.addView(targetsRow())
+        row.addView(cards.divider(topMarginDp = 10, bottomMarginDp = 10))
         row.addView(behaviorsRow())
         return row
     }
@@ -43,7 +42,7 @@ class AvoidanceSettingsSection(
                     AppLog.i("SettingsActivity", "avoidance target changed ${target.value}=$enabled")
                 }
             }), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                rightMargin = cards.dp(26)
+                rightMargin = cards.dp(20)
             })
         }
     }
@@ -58,16 +57,12 @@ class AvoidanceSettingsSection(
         val line = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, cards.dp(8), 0, 0)
+            setPadding(0, cards.dp(4), 0, cards.dp(4))
         }
-        line.addView(TextView(activity).apply {
-            text = label
-            textSize = 22f
+        line.addView(cards.bodyLabel(label, bold = true).apply {
             maxLines = 1
-            includeFontPadding = false
-            setTextColor(ContextCompat.getColor(activity, R.color.settings_title_primary))
-        }, LinearLayout.LayoutParams(cards.dp(128), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            rightMargin = cards.dp(18)
+        }, LinearLayout.LayoutParams(cards.dp(116), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            rightMargin = cards.dp(16)
         })
         val options = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -76,6 +71,7 @@ class AvoidanceSettingsSection(
         }
         line.addView(HorizontalScrollView(activity).apply {
             isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
             addView(options)
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         return line
@@ -85,20 +81,15 @@ class AvoidanceSettingsSection(
         val option = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, cards.dp(12), 0)
+            setPadding(0, 0, cards.dp(24), 0)
         }
-        option.addView(TextView(activity).apply {
-            text = label
-            textSize = 20f
-            includeFontPadding = false
-            setTextColor(ContextCompat.getColor(activity, R.color.settings_title_primary))
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        option.addView(cards.bodyLabel(label), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             rightMargin = cards.dp(12)
         })
         val switch = cards.settingSwitch(AvoidanceSettings.isBehaviorEnabled(activity, behavior)) { enabled ->
-                AvoidanceSettings.setBehaviorEnabled(activity, behavior, enabled)
-                CameraServiceCommands.notifySettingsChanged(activity, SettingsCategory.AVOIDANCE)
-                AppLog.i("SettingsActivity", "avoidance behavior changed $label=$enabled mask=${AvoidanceSettings.behaviorMask(activity)}")
+            AvoidanceSettings.setBehaviorEnabled(activity, behavior, enabled)
+            CameraServiceCommands.notifySettingsChanged(activity, SettingsCategory.AVOIDANCE)
+            AppLog.i("SettingsActivity", "avoidance behavior changed $label=$enabled mask=${AvoidanceSettings.behaviorMask(activity)}")
         }
         option.addView(switch)
         return option

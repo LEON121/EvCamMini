@@ -6,8 +6,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.content.ContextCompat
-import io.github.hyird.evcam.R
 import io.github.hyird.evcam.domain.camera.RecordingBitrate
 import io.github.hyird.evcam.domain.settings.SettingsCategory
 import io.github.hyird.evcam.platform.settings.RecordingSettings
@@ -47,15 +45,16 @@ class RecordingSettingsSection(
     }
 
     private fun bindControls(row: LinearLayout, summary: TextView, sizes: List<Size>, selected: Int, minutes: Int) {
+        row.addView(cards.divider(topMarginDp = 16, bottomMarginDp = 16))
         val controls = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, cards.dp(12), 0, 0)
         }
         controls.addView(dropdownCell(
             label = "摄像头与录像分辨率",
             labels = sizes.map { "${it.width}×${it.height}" },
             selectedIndex = selected,
+            endMarginDp = 16,
             onSelected = { index ->
                 val size = sizes[index]
                 RecordingSettings.setResolution(activity, size)
@@ -67,40 +66,45 @@ class RecordingSettingsSection(
             label = "分段时长",
             labels = RecordingSettings.segmentMinuteOptions.map { "${it}分钟" },
             selectedIndex = RecordingSettings.segmentMinuteOptions.indexOf(minutes),
+            endMarginDp = 0,
             onSelected = { index ->
                 RecordingSettings.setSegmentMinutes(activity, RecordingSettings.segmentMinuteOptions[index])
                 CameraServiceCommands.notifySettingsChanged(activity, SettingsCategory.RECORDING)
             },
         ))
         row.addView(controls)
-        row.addView(TextView(activity).apply {
-            text = "编码跟不上时只丢录制帧，不降低分辨率。更改分辨率会先保存当前片段，再重连摄像头。分段时长从下一段生效。"
-            textSize = 16f
-            setPadding(0, cards.dp(12), 0, 0)
-            setTextColor(ContextCompat.getColor(activity, R.color.settings_title_secondary))
+        row.addView(cards.metaLabel("编码跟不上时只丢录制帧，不降低分辨率。更改分辨率会先保存当前片段，再重连摄像头。分段时长从下一段生效。").apply {
+            setPadding(0, cards.dp(14), 0, 0)
         })
     }
 
-    private fun dropdownCell(label: String, labels: List<String>, selectedIndex: Int, onSelected: (Int) -> Unit): View {
+    private fun dropdownCell(
+        label: String,
+        labels: List<String>,
+        selectedIndex: Int,
+        endMarginDp: Int,
+        onSelected: (Int) -> Unit,
+    ): View {
         val cell = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
             isFocusable = true
-            setPadding(cards.dp(4), 0, cards.dp(4), 0)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = cards.dp(endMarginDp)
+            }
         }
-        cell.addView(TextView(activity).apply {
-            text = label
-            textSize = 16f
-            gravity = Gravity.CENTER
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        cell.addView(
+            cards.bodyLabel(label, bold = true),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
         val dropdown = cards.dropdownField(
             labels = labels,
             selectedIndex = selectedIndex,
             onSelected = onSelected,
         )
-        cell.addView(dropdown, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = cards.dp(6) })
+        cell.addView(dropdown, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = cards.dp(8)
+        })
         cell.setOnClickListener { dropdown.performClick() }
         return cell
     }

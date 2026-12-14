@@ -1,6 +1,5 @@
 package io.github.hyird.evcam.ui.settings
 
-import android.app.AlertDialog
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
@@ -9,9 +8,8 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.SeekBar
-import android.widget.TextView
 import android.widget.Toast
-import androidx.core.content.ContextCompat
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.github.hyird.evcam.R
 import io.github.hyird.evcam.domain.settings.BlindSpotCorrection
 import io.github.hyird.evcam.domain.settings.SettingsCategory
@@ -26,8 +24,8 @@ internal class BlindSpotCorrectionSettingsSection(
     fun create(): View {
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(12), 0, 0)
         }
+        card.addView(cards.divider(topMarginDp = 18, bottomMarginDp = 16))
         card.addView(cards.cardTexts(
             title = "补盲画面矫正",
             subtitle = "左右摄像头可独立缩放、平移、旋转和镜像。调整后，小窗、悬浮窗和副屏从下一帧起同步生效。",
@@ -40,7 +38,9 @@ internal class BlindSpotCorrectionSettingsSection(
         fun rebuildParams() {
             paramsContainer.removeAllViews()
             paramsContainer.addView(resetButton { rebuildParams() })
+            paramsContainer.addView(cards.divider(topMarginDp = 12, bottomMarginDp = 12))
             paramsContainer.addView(sideSection("left", "左侧摄像头"))
+            paramsContainer.addView(cards.divider(topMarginDp = 12, bottomMarginDp = 12))
             paramsContainer.addView(sideSection("right", "右侧摄像头"))
         }
         card.addView(windowModeRow())
@@ -58,13 +58,12 @@ internal class BlindSpotCorrectionSettingsSection(
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
-            setPadding(0, dp(8), 0, dp(8))
+            setPadding(0, dp(12), 0, dp(8))
         }
-        row.addView(TextView(activity).apply {
-            text = "窗口类型"
-            textSize = 16f
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(
+            cards.bodyLabel("窗口类型"),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
         val dropdown = cards.dropdownField(
             labels = labels,
             selectedIndex = selected,
@@ -92,11 +91,10 @@ internal class BlindSpotCorrectionSettingsSection(
 
     private fun enableRow(paramsContainer: View): View {
         val enableRow = cards.switchRow()
-        enableRow.addView(TextView(activity).apply {
-            text = "启用画面矫正"
-            textSize = 16f
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        enableRow.addView(
+            cards.bodyLabel("启用画面矫正"),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
         val enableSwitch = cards.settingSwitch(BlindSpotSettings.isCorrectionEnabled(activity)) { enabled ->
             BlindSpotSettings.setCorrectionEnabled(activity, enabled)
             paramsContainer.visibility = if (enabled) View.VISIBLE else View.GONE
@@ -111,30 +109,29 @@ internal class BlindSpotCorrectionSettingsSection(
         CameraServiceCommands.notifySettingsChanged(activity, SettingsCategory.BLIND_SPOT)
         Toast.makeText(activity, "补盲矫正参数已恢复默认", Toast.LENGTH_SHORT).show()
         onReset()
-    }, minWidthDp = 220, minHeightDp = 80).apply {
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(80)).apply {
-            setMargins(0, dp(8), 0, dp(8))
+    }, minWidthDp = 180, minHeightDp = 52).apply {
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(8)
         }
     }
 
     private fun sideSection(side: String, title: String): View {
         val container = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(8), 0, dp(4))
+            setPadding(0, dp(4), 0, dp(4))
         }
         val titleRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(8))
         }
-        titleRow.addView(TextView(activity).apply {
-            text = title
-            textSize = 16f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        titleRow.addView(
+            cards.bodyLabel(title, bold = true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
         titleRow.addView(cards.actionButton("预览", {
             CameraServiceCommands.showBlindSpotPreview(activity, side)
-        }, minWidthDp = 96, minHeightDp = 64), LinearLayout.LayoutParams(dp(96), dp(64)))
+        }, minWidthDp = 104, minHeightDp = 48))
         container.addView(titleRow)
 
         var current = BlindSpotSettings.correction(activity, side)
@@ -181,11 +178,10 @@ internal class BlindSpotCorrectionSettingsSection(
 
     private fun mirrorRow(label: String, checked: Boolean, onChanged: (Boolean) -> Unit): View {
         val line = cards.switchRow()
-        line.addView(TextView(activity).apply {
-            text = label
-            textSize = 16f
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        line.addView(
+            cards.bodyLabel(label),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
         val toggle = cards.settingSwitch(checked) { enabled -> onChanged(enabled) }
         line.addView(toggle)
         return line
@@ -195,14 +191,11 @@ internal class BlindSpotCorrectionSettingsSection(
         val row = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(6), 0, dp(6))
+            setPadding(0, dp(4), 0, dp(4))
         }
         var currentValue = formatParam(value)
-        val valueText = TextView(activity).apply {
-            text = "$label $currentValue"
-            textSize = 16f
-            includeFontPadding = false
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
+        val valueText = cards.bodyLabel("$label  $currentValue").apply {
+            fontFeatureSettings = "tnum"
         }
         val seekBar = cards.styleSlider(SeekBar(activity).apply {
             max = 1000
@@ -213,7 +206,7 @@ internal class BlindSpotCorrectionSettingsSection(
                     val next = formatParam(min + (rangeMax - min) * progress / 1000f)
                     if (next == currentValue) return
                     currentValue = next
-                    valueText.text = "$label $currentValue"
+                    valueText.text = "$label  $currentValue"
                     onChanged(next.toFloat())
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
@@ -223,26 +216,27 @@ internal class BlindSpotCorrectionSettingsSection(
         valueText.setOnClickListener {
             val input = EditText(activity).apply {
                 inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
+                setSingleLine(true)
                 setText(currentValue)
                 selectAll()
             }
-            AlertDialog.Builder(activity)
+            MaterialAlertDialogBuilder(activity, R.style.Theme_Cam_MaterialAlertDialog)
                 .setTitle(label)
-                .setView(input)
+                .setView(cards.dialogInputContainer(input))
                 .setPositiveButton("确定") { _, _ ->
                     val v = input.text.toString().toFloatOrNull() ?: return@setPositiveButton
                     val clamped = v.coerceIn(min, rangeMax)
                     currentValue = formatParam(clamped)
                     val formatted = currentValue.toFloat()
                     seekBar.progress = (((formatted - min) / (rangeMax - min)) * 1000).toInt().coerceIn(0, 1000)
-                    valueText.text = "$label $currentValue"
+                    valueText.text = "$label  $currentValue"
                     onChanged(formatted)
                 }
                 .setNegativeButton("取消", null)
                 .show()
         }
-        row.addView(valueText, LinearLayout.LayoutParams(dp(104), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            rightMargin = dp(14)
+        row.addView(valueText, LinearLayout.LayoutParams(dp(156), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            rightMargin = dp(12)
         })
         row.addView(seekBar, LinearLayout.LayoutParams(0, dp(40), 1f))
         return row

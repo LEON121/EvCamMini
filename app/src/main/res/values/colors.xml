@@ -2,82 +2,104 @@
 <resources>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
-    <color name="colorPrimary">#FF4A90D9</color>
+    <color name="colorPrimary">#FF1A6BFF</color>
 
-    <!-- 深灰色配色方案 -->
-    <color name="dark_gray_primary">#424242</color>
-    <color name="dark_gray_secondary">#616161</color>
-    <color name="dark_gray_background">#1A1A1A</color>
-    <color name="dark_gray_surface">#2A2A2A</color>
+    <!-- 深灰色配色方案（保留兼容） -->
+    <color name="dark_gray_primary">#FF334155</color>
+    <color name="dark_gray_secondary">#FF475569</color>
+    <color name="dark_gray_background">#FF10151C</color>
+    <color name="dark_gray_surface">#FF1A222D</color>
 
-    <!-- 日间模式配色 -->
-    <color name="menu_background">#FFD4DBE6</color>
-    <color name="button_background">#FFF9FAFB</color>
-    <color name="button_accent">#FF4A90D9</color>
-    <color name="button_text">#FF1A1A1A</color>
-    <color name="page_background">#FFD4DBE6</color>
-    <color name="card_background">#FFF9FAFB</color>
-    <color name="text_primary">#FF1A1A1A</color>
-    <color name="text_secondary">#FF666666</color>
-    <color name="text_hint">#FF999999</color>
-    <color name="input_background">#FFEAEEF3</color>
-    <color name="settings_page_background">#FFD8E1EC</color>
-    <color name="settings_card_background">#FFFDFEFF</color>
-    <color name="settings_card_stroke">#FFD9E3EE</color>
-    <color name="settings_button_background">#FFFDFDFE</color>
-    <color name="settings_field_background">#FFF7F9FC</color>
-    <color name="settings_title_primary">#FF111315</color>
-    <color name="settings_title_secondary">#FF6B7280</color>
-    <color name="settings_button_text">#FF111315</color>
-    <color name="settings_accent">#FF6C8FB8</color>
-    <color name="settings_button_ripple">#186C8FB8</color>
-    <color name="settings_spinner_chevron">#FF6F7C8D</color>
-    <color name="settings_dropdown_popup_background">#FFFDFEFF</color>
-    <color name="settings_switch_on">#FF1F6FFF</color>
-    <color name="settings_switch_off">#FFB8C1D1</color>
-    <color name="settings_switch_thumb">#FFF9FAFB</color>
+    <!-- 日间模式：Precision Automotive Cockpit (Crisp Architectural Mist) -->
+    <color name="menu_background">#FFEEF2F7</color>
+    <color name="button_background">#FFFFFFFF</color>
+    <color name="button_accent">#FF1A6BFF</color>
+    <color name="button_text">#FF111827</color>
+    <color name="page_background">#FFEEF2F7</color>
+    <color name="surface_rail">#FFF7F9FC</color>
+    <color name="surface_divider">#FFDCE3ED</color>
+    <color name="card_background">#FFFFFFFF</color>
+    <color name="text_primary">#FF111827</color>
+    <color name="text_secondary">#FF526071</color>
+    <color name="text_hint">#FF7B8798</color>
+    <color name="input_background">#FFE7EDF5</color>
+
+    <!-- 强调与语义状态色 -->
+    <color name="accent_tint">#141A6BFF</color>
+    <color name="accent_tint_pressed">#241A6BFF</color>
+    <color name="status_recording">#FFE53935</color>
+    <color name="status_success">#FF15803D</color>
+    <color name="status_warning">#FFB45309</color>
+    <color name="status_danger">#FFDC2626</color>
+    <color name="surface_overlay_scrim">#BF0E141D</color>
+    <color name="surface_overlay_stroke">#2EFFFFFF</color>
+
+    <!-- 设置页配色 -->
+    <color name="settings_page_background">#FFEEF2F7</color>
+    <color name="settings_card_background">#FFFFFFFF</color>
+    <color name="settings_card_stroke">#FFDCE3ED</color>
+    <color name="settings_button_background">#FFF4F7FB</color>
+    <color name="settings_primary_button_bg">#FF1A6BFF</color>
+    <color name="settings_primary_button_text">#FFFFFFFF</color>
+    <color name="settings_primary_button_ripple">#33FFFFFF</color>
+    <color name="settings_field_background">#FFF4F7FB</color>
+    <color name="settings_title_primary">#FF111827</color>
+    <color name="settings_title_secondary">#FF526071</color>
+    <color name="settings_button_text">#FF111827</color>
+    <color name="settings_accent">#FF1A6BFF</color>
+    <color name="settings_button_ripple">#1C1A6BFF</color>
+    <color name="settings_spinner_chevron">#FF526071</color>
+    <color name="settings_dropdown_popup_background">#FFFFFFFF</color>
+    <color name="settings_switch_on">#FF1A6BFF</color>
+    <color name="settings_switch_off">#FFC4CEDC</color>
+    <color name="settings_switch_thumb">#FFFFFFFF</color>
     <color name="settings_checkbox_unchecked_fill">#00FFFFFF</color>
-    <color name="settings_decor_primary">#26FFFFFF</color>
-    <color name="settings_decor_secondary">#166C8FB8</color>
-    <color name="settings_decor_tertiary">#14FFFFFF</color>
+    <color name="settings_decor_primary">#00FFFFFF</color>
+    <color name="settings_decor_secondary">#00FFFFFF</color>
+    <color name="settings_decor_tertiary">#00FFFFFF</color>
+
+    <!-- 回放与播放器配色 -->
     <color name="playback_background">@color/page_background</color>
-    <color name="playback_tab_selected_start">#66F9FAFB</color>
-    <color name="playback_tab_selected_end">#00F9FAFB</color>
-    <color name="playback_accent">#FF1368FB</color>
+    <color name="playback_tab_selected_start">#181A6BFF</color>
+    <color name="playback_tab_selected_end">#001A6BFF</color>
+    <color name="playback_accent">#FF1A6BFF</color>
     <color name="playback_on_accent">#FFFFFFFF</color>
-    <color name="playback_video_text">#E6FFFFFF</color>
-    <color name="playback_video_secondary">#66FFFFFF</color>
-    <color name="playback_video_track">#66FFFFFF</color>
-    <color name="playback_video_progress">#E6FFFFFF</color>
+    <color name="playback_video_text">#F2FFFFFF</color>
+    <color name="playback_video_secondary">#8AFFFFFF</color>
+    <color name="playback_video_track">#4DFFFFFF</color>
+    <color name="playback_video_progress">#FFFFFFFF</color>
+    <color name="playback_lock_badge_bg">#D91A6BFF</color>
+
+    <!-- 实时预览主屏配色 -->
     <color name="home_background">@color/page_background</color>
-    <color name="home_preview_background">#FF000000</color>
-    <color name="home_side_panel_background">@color/card_background</color>
+    <color name="home_preview_background">#FF090C10</color>
+    <color name="home_side_panel_background">@color/surface_rail</color>
     <color name="home_text_primary">@color/text_primary</color>
     <color name="home_overlay_text">#FFFFFFFF</color>
     <color name="home_back_button_background">@color/input_background</color>
     <color name="home_back_button_icon">@color/text_primary</color>
-    <color name="home_status_pill_background">#33F9FAFB</color>
-    <color name="home_placeholder_background">#CCEAEEF3</color>
+    <color name="home_status_pill_background">@color/surface_overlay_scrim</color>
+    <color name="home_placeholder_background">#E6EEF2F7</color>
     <color name="home_placeholder_text">@color/text_secondary</color>
 
-    <!-- 多选模式选中背景 - 日间模式 -->
-    <color name="item_selected_background">#E3F2FD</color>  <!-- 改为浅蓝色背景 -->
+    <!-- 多选模式选中背景 -->
+    <color name="item_selected_background">#FFE3EEFF</color>
 
-    <!-- 视频预览区配色 - 日间模式（使用页面底色） -->
+    <!-- 视频预览区配色 -->
     <color name="preview_background">@color/page_background</color>
-    <color name="preview_frame_background">#FFC0C8D0</color>
+    <color name="preview_frame_background">#FFDCE3ED</color>
     <color name="preview_grid_divider">@color/page_background</color>
-    <color name="preview_placeholder_text">#FF666666</color>
+    <color name="preview_placeholder_text">@color/text_secondary</color>
     <color name="preview_controls_background">@color/page_background</color>
 
-    <!-- 使用提示对话框配色 - 日间模式 -->
-    <color name="dialog_guide_background">#FFFFFF</color>
-    <color name="dialog_guide_title">#1A1A1A</color>
-    <color name="dialog_guide_content">#333333</color>
-    <color name="dialog_guide_accent">#1976D2</color>
-    <color name="dialog_guide_secondary">#666666</color>
-    <color name="dialog_guide_divider">#E0E0E0</color>
-    <color name="dialog_guide_button_bg">#1976D2</color>
-    <color name="dialog_guide_button_text">#FFFFFF</color>
-    <color name="dialog_guide_button_ripple">#30000000</color>
+    <!-- 对话框配色 -->
+    <color name="dialog_guide_background">#FFFFFFFF</color>
+    <color name="dialog_guide_title">#FF111827</color>
+    <color name="dialog_guide_content">#FF374151</color>
+    <color name="dialog_guide_accent">#FF1A6BFF</color>
+    <color name="dialog_guide_secondary">#FF526071</color>
+    <color name="dialog_guide_divider">#FFDCE3ED</color>
+    <color name="dialog_guide_button_bg">#FF1A6BFF</color>
+    <color name="dialog_guide_button_text">#FFFFFFFF</color>
+    <color name="dialog_guide_button_ripple">#26000000</color>
 </resources>

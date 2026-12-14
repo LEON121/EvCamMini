@@ -2,14 +2,14 @@ package io.github.hyird.evcam.ui.playback
 
 import android.app.Activity
 import android.view.View
-import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.PathInterpolator
 import io.github.hyird.evcam.databinding.ActivityVideoPlaybackBinding
 
 internal class PlaybackPlayerChrome(
     private val activity: Activity,
     private val binding: ActivityVideoPlaybackBinding,
 ) {
-    private val playerUiInterpolator = AccelerateDecelerateInterpolator()
+    private val playerUiInterpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
     private var isShowingPlayer = false
     private var playerUiVisible = true
     private val playerInsets = PlaybackPlayerInsetsController(
@@ -33,6 +33,7 @@ internal class PlaybackPlayerChrome(
             btnSnapshot.animate().cancel()
             controlsLayout.animate().cancel()
             toolbar.animate().cancel()
+            toolbarDivider.animate().cancel()
             btnRefresh.animate().cancel()
             btnSetting.animate().cancel()
             contentLayout.animate().cancel()
@@ -45,7 +46,7 @@ internal class PlaybackPlayerChrome(
         isShowingPlayer = false
         binding.swipeRefresh.isEnabled = true
 
-        val listChrome = listOf(binding.toolbar, binding.btnRefresh, binding.btnSetting, binding.contentLayout)
+        val listChrome = listOf(binding.toolbar, binding.toolbarDivider, binding.btnRefresh, binding.btnSetting, binding.contentLayout)
         listChrome.forEach {
             it.animate().cancel()
             it.visibility = View.VISIBLE
@@ -58,8 +59,8 @@ internal class PlaybackPlayerChrome(
                 it.alpha = 0f
                 it.animate()
                     .alpha(1f)
-                    .setStartDelay(90L)
-                    .setDuration(300L)
+                    .setStartDelay(40L)
+                    .setDuration(180L)
                     .setInterpolator(playerUiInterpolator)
                     .start()
             }
@@ -68,7 +69,7 @@ internal class PlaybackPlayerChrome(
                 .alpha(0f)
                 .scaleX(0.985f)
                 .scaleY(0.985f)
-                .setDuration(380L)
+                .setDuration(220L)
                 .setInterpolator(playerUiInterpolator)
                 .withEndAction {
                     binding.previewContainer.visibility = View.GONE
@@ -98,7 +99,7 @@ internal class PlaybackPlayerChrome(
         setPlayerImmersive(false)
         binding.swipeRefresh.isRefreshing = false
         binding.swipeRefresh.isEnabled = false
-        val listChrome = listOf(binding.toolbar, binding.btnRefresh, binding.btnSetting, binding.contentLayout)
+        val listChrome = listOf(binding.toolbar, binding.toolbarDivider, binding.btnRefresh, binding.btnSetting, binding.contentLayout)
         listChrome.forEach { it.animate().cancel() }
         binding.previewContainer.visibility = View.VISIBLE
         binding.previewContainer.bringToFront()
@@ -111,7 +112,7 @@ internal class PlaybackPlayerChrome(
             .alpha(1f)
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(360L)
+            .setDuration(220L)
             .setInterpolator(playerUiInterpolator)
             .withEndAction {
                 if (isShowingPlayer) {
@@ -197,7 +198,7 @@ internal class PlaybackPlayerChrome(
         view.animate()
             .alpha(alpha)
             .translationY(translationY)
-            .setDuration(480L)
+            .setDuration(220L)
             .setInterpolator(playerUiInterpolator)
             .withEndAction {
                 if (hideAfter && !playerUiVisible) {

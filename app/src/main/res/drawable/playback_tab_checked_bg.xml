@@ -1,7 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <gradient
-        android:angle="0"
-        android:endColor="@color/playback_tab_selected_end"
-        android:startColor="@color/playback_tab_selected_start" />
-</shape>
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="@color/settings_button_ripple">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="0"
+                android:endColor="@color/playback_tab_selected_end"
+                android:startColor="@color/playback_tab_selected_start" />
+            <corners
+                android:bottomRightRadius="14dp"
+                android:topRightRadius="14dp" />
+        </shape>
+    </item>
+</ripple>

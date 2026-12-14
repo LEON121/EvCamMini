@@ -1,6 +1,5 @@
 package io.github.hyird.evcam.ui.settings
 
-import android.graphics.Typeface
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -32,14 +31,14 @@ class GeneralSettingsSection(
 
     fun versionCard(): View = cards.entryCard(
         title = "版本信息",
-        subtitle = "EVCam\n版本：${appUpdates.versionName()}\n包名：${activity.packageName}",
-        buttonText = "检查 →",
+        subtitle = "EVCam v${appUpdates.versionName()} · ${activity.packageName}",
+        buttonText = "检查更新",
         onClick = { appUpdates.checkUpdate() }
     )
 
     fun keepAliveStatusCard(): View {
         val row = cards.cardRow()
-        val texts = cards.cardTexts("保活状态", "正在读取保活状态…", 0)
+        val texts = cards.cardTexts("保活状态", "正在读取保活状态…")
         val summaryText = texts.getChildAt(1) as TextView
         var refreshJob: Job? = null
         fun refresh() {
@@ -49,7 +48,7 @@ class GeneralSettingsSection(
             }
         }
         row.addView(texts)
-        row.addView(cards.actionButton("刷新", ::refresh, minWidthDp = 168, minHeightDp = 88))
+        row.addView(cards.actionButton("刷新", ::refresh, minWidthDp = 128, minHeightDp = 56))
         refresh()
         return row
     }
@@ -57,7 +56,7 @@ class GeneralSettingsSection(
     fun logExportCard(): View = cards.entryCard(
         title = "保存日志",
         subtitle = "保存本次运行日志，便于排查预览、录制和车机事件问题",
-        buttonText = "保存 →",
+        buttonText = "保存日志",
         onClick = { saveLogs() }
     )
 
@@ -67,7 +66,7 @@ class GeneralSettingsSection(
 
         val container = cards.cardContainer()
 
-        val row = cards.cardRow(bottomMarginDp = 0)
+        val row = cards.inlineRow()
         val texts = cards.cardTexts(
             "车型配置",
             vehicleModelSubtitle()
@@ -92,7 +91,7 @@ class GeneralSettingsSection(
                 customMappingPanel.visibility = if (selectedModel.id == VehicleModelSettings.MODEL_CUSTOM) View.VISIBLE else View.GONE
                 applyVehicle()
             },
-            widthDp = 290,
+            widthDp = 280,
         )
         row.addView(texts)
         row.addView(dropdown)
@@ -105,12 +104,12 @@ class GeneralSettingsSection(
 
     private fun buildCustomMappingPanel(onChanged: () -> Unit): LinearLayout {
         val mapping = VehicleModelSettings.getCustomMapping(activity)
-        val dp = { v: Int -> (v * activity.resources.displayMetrics.density + 0.5f).toInt() }
+        val dp = cards::dp
 
         val panel = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(16), 0, 0)
         }
+        panel.addView(cards.divider(topMarginDp = 18, bottomMarginDp = 16))
 
         val labels = listOf("前" to mapping.front, "后" to mapping.back, "左" to mapping.left, "右" to mapping.right)
         val inputs = mutableListOf<EditText>()
@@ -129,11 +128,7 @@ class GeneralSettingsSection(
                 }
             }
 
-            val tv = TextView(activity).apply {
-                text = label
-                textSize = 17f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                setTextColor(ContextCompat.getColor(activity, R.color.settings_title_primary))
+            val tv = cards.bodyLabel(label, bold = true).apply {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     marginEnd = dp(8)
                 }
@@ -141,14 +136,16 @@ class GeneralSettingsSection(
 
             val input = EditText(activity).apply {
                 setText(value)
-                textSize = 17f
+                textSize = SettingsCardFactory.TEXT_SIZE_BODY
+                fontFeatureSettings = "tnum"
                 inputType = InputType.TYPE_CLASS_NUMBER
                 gravity = Gravity.CENTER
-                minWidth = dp(56)
-                setPadding(dp(8), dp(8), dp(8), dp(8))
+                minWidth = dp(64)
+                minHeight = dp(52)
+                setPadding(dp(10), dp(10), dp(10), dp(10))
                 background = ContextCompat.getDrawable(activity, R.drawable.settings_field_bg)
                 setTextColor(ContextCompat.getColor(activity, R.color.settings_title_primary))
-                layoutParams = LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
             inputs.add(input)
 
@@ -157,8 +154,7 @@ class GeneralSettingsSection(
             grid.addView(item)
         }
 
-        panel.addView(grid)
-        panel.addView(cards.actionButton("应用映射", {
+        grid.addView(cards.actionButton("应用映射", {
             val missing = inputs.firstOrNull { it.text.isBlank() }
             if (missing != null) {
                 missing.requestFocus()
@@ -175,7 +171,9 @@ class GeneralSettingsSection(
                     onChanged()
                 }
             }
-        }, minWidthDp = 140, minHeightDp = 72))
+        }, minWidthDp = 128, minHeightDp = 52, primary = true))
+
+        panel.addView(grid)
         return panel
     }
 

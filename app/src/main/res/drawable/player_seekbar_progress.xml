@@ -1,25 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:id="@android:id/background">
-        <shape>
-            <size android:height="8dp" />
+    <item
+        android:id="@android:id/background"
+        android:height="8dp"
+        android:gravity="center_vertical">
+        <shape android:shape="rectangle">
             <solid android:color="@color/playback_video_track" />
             <corners android:radius="4dp" />
         </shape>
     </item>
-    <item android:id="@android:id/secondaryProgress">
+    <item
+        android:id="@android:id/secondaryProgress"
+        android:height="8dp"
+        android:gravity="center_vertical">
         <clip>
-            <shape>
-                <size android:height="8dp" />
+            <shape android:shape="rectangle">
                 <solid android:color="@color/playback_video_secondary" />
                 <corners android:radius="4dp" />
             </shape>
         </clip>
     </item>
-    <item android:id="@android:id/progress">
+    <item
+        android:id="@android:id/progress"
+        android:height="8dp"
+        android:gravity="center_vertical">
         <clip>
-            <shape>
-                <size android:height="8dp" />
+            <shape android:shape="rectangle">
                 <solid android:color="@color/playback_video_progress" />
                 <corners android:radius="4dp" />
             </shape>

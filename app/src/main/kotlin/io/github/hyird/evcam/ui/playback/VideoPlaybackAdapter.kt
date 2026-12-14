@@ -30,7 +30,9 @@ internal class VideoPlaybackAdapter(
         return if (viewType == VIEW_TYPE_DATE) {
             DateVH(ItemVideoDateBinding.inflate(inflater, parent, false))
         } else {
-            VideoVH(ItemVideoBinding.inflate(inflater, parent, false))
+            val binding = ItemVideoBinding.inflate(inflater, parent, false)
+            binding.videoCard.clipToOutline = true
+            VideoVH(binding)
         }
     }
 
