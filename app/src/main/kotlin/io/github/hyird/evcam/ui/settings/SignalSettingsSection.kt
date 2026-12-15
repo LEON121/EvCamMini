@@ -9,13 +9,10 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Toast
 import androidx.core.content.ContextCompat
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.github.hyird.evcam.R
-import io.github.hyird.evcam.domain.settings.SettingsCategory
 import io.github.hyird.evcam.platform.log.AppLog
 import io.github.hyird.evcam.platform.settings.BlindSpotSettings
 import io.github.hyird.evcam.platform.settings.CustomKeySettings
-import io.github.hyird.evcam.service.CameraServiceCommands
 
 class SignalSettingsSection(
     private val activity: SettingsActivity,
@@ -35,10 +32,8 @@ class SignalSettingsSection(
             invalidToast = "转向灯属性ID无效",
             successToast = "补盲设置已生效",
             logPrefix = "blindSpot",
-            settingsCategory = SettingsCategory.BLIND_SPOT,
             propIdReader = { BlindSpotSettings.turnSignalPropId(activity) },
-            propIdWriter = { BlindSpotSettings.setTurnSignalPropId(activity, it) },
-            enabledWriter = { BlindSpotSettings.setEnabled(activity, it) }
+            writer = { enabled, propId -> BlindSpotSettings.configureSignal(activity, enabled, propId) },
         ) {
             LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -60,10 +55,8 @@ class SignalSettingsSection(
         invalidToast = "属性ID无效",
         successToast = "定制键设置已生效",
         logPrefix = "customKey",
-        settingsCategory = SettingsCategory.CUSTOM_KEY,
         propIdReader = { CustomKeySettings.buttonPropId(activity) },
-        propIdWriter = { CustomKeySettings.setButtonPropId(activity, it) },
-        enabledWriter = { CustomKeySettings.setEnabled(activity, it) }
+        writer = { enabled, propId -> CustomKeySettings.configure(activity, enabled, propId) },
     )
 
     private fun propIdSwitchCard(
@@ -75,10 +68,8 @@ class SignalSettingsSection(
         invalidToast: String,
         successToast: String,
         logPrefix: String,
-        settingsCategory: SettingsCategory,
         propIdReader: () -> Int,
-        propIdWriter: (Int) -> Unit,
-        enabledWriter: (Boolean) -> Unit,
+        writer: (Boolean, Int) -> Unit,
         extraContent: (() -> View)? = null,
     ): View {
         val row = cards.cardContainer()
@@ -113,10 +104,7 @@ class SignalSettingsSection(
                 propEdit.setText(propIdReader().toString())
                 return false
             }
-            propIdWriter(inputPropId)
-            enabledWriter(switch.isChecked)
-            AppLog.i(TAG, "$logPrefix enabled=${switch.isChecked} propId=$inputPropId")
-            CameraServiceCommands.notifySettingsChanged(activity, settingsCategory)
+            writer(switch.isChecked, inputPropId)
             if (showToast) Toast.makeText(activity, successToast, Toast.LENGTH_SHORT).show()
             return true
         }
@@ -160,32 +148,20 @@ class SignalSettingsSection(
                 label.text = "关闭延迟：${seconds} 秒"
                 if (fromUser) {
                     BlindSpotSettings.setHideDelaySeconds(activity, seconds)
-                    CameraServiceCommands.notifySettingsChanged(activity, SettingsCategory.BLIND_SPOT)
                 }
             }
             override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
             override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
         })
         label.setOnClickListener {
-            val input = EditText(activity).apply {
-                inputType = InputType.TYPE_CLASS_NUMBER
-                setSingleLine(true)
-                setText((slider.progress + minDelay).toString())
-                selectAll()
+            activity.showInputDialog("关闭延迟（秒）", (slider.progress + minDelay).toString()) { text ->
+                val value = text.toIntOrNull() ?: return@showInputDialog "请输入整数"
+                val clamped = value.coerceIn(minDelay, maxDelay)
+                slider.progress = clamped - minDelay
+                label.text = "关闭延迟：$clamped 秒"
+                BlindSpotSettings.setHideDelaySeconds(activity, clamped)
+                null
             }
-            MaterialAlertDialogBuilder(activity, R.style.Theme_Cam_MaterialAlertDialog)
-                .setTitle("关闭延迟（秒）")
-                .setView(cards.dialogInputContainer(input))
-                .setPositiveButton("确定") { _, _ ->
-                    val v = input.text.toString().toIntOrNull() ?: return@setPositiveButton
-                    val clamped = v.coerceIn(minDelay, maxDelay)
-                    slider.progress = clamped - minDelay
-                    label.text = "关闭延迟：${clamped} 秒"
-                    BlindSpotSettings.setHideDelaySeconds(activity, clamped)
-                    CameraServiceCommands.notifySettingsChanged(activity, SettingsCategory.BLIND_SPOT)
-                }
-                .setNegativeButton("取消", null)
-                .show()
         }
         container.addView(slider, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(40),

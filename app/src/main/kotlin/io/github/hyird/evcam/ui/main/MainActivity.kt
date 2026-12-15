@@ -3,7 +3,11 @@ package io.github.hyird.evcam.ui.main
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Bundle
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.WindowInsets
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,22 +22,18 @@ import io.github.hyird.evcam.service.CameraServiceCommands
 import io.github.hyird.evcam.service.CameraServiceUiApi
 import io.github.hyird.evcam.service.keepalive.ManualExit
 import io.github.hyird.evcam.ui.playback.VideoPlaybackActivity
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
-    companion object {
-        const val EXTRA_AUTO_START_FROM_BOOT = "auto_start_from_boot"
-        const val EXTRA_SILENT_MODE = "silent_mode"
-    }
-
     private lateinit var binding: ActivityMainBinding
     private lateinit var previewBinder: MainPreviewBinder
     private lateinit var recordingUi: MainRecordingUiController
     private val smallWindowGuard = MainSmallWindowGuard(this)
     private val serviceBinder = MainCameraServiceBinder(this, ::onServiceChanged)
     private var service: CameraServiceUiApi? = null
-    private var hideWhenRecording = false
+    private var uiStateCollector: Job? = null
     private val requestCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) {
             recordingUi.render(null, "相机权限未授予，点按录制按钮重新授权")
@@ -57,13 +57,23 @@ class MainActivity : AppCompatActivity() {
             insets
         }
         setContentView(binding.root)
-        previewBinder = MainPreviewBinder(binding, lifecycleScope) { service }
+        previewBinder = MainPreviewBinder(binding) { service }
         recordingUi = MainRecordingUiController(binding, lifecycleScope)
         recordingUi.render(null)
-        TimeWatermark.applyStyle(binding.tvDatetime)
-        binding.tvDatetime.setHorizontallyScrolling(false)
+        binding.tvDatetime.apply {
+            setSingleLine(true)
+            setHorizontallyScrolling(false)
+            includeFontPadding = true
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, 0)
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f)
+            typeface = Typeface.DEFAULT
+            setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
+            letterSpacing = 0f
+        }
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
                     binding.tvDatetime.text = TimeWatermark.format()
                     delay(TimeWatermark.nextSecondDelayMs())
@@ -71,7 +81,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
         binding.btnStartRecord.setOnClickListener {
-            hideWhenRecording = false
             if (!hasCameraPermission()) requestCamera.launch(Manifest.permission.CAMERA)
             else service?.toggleRecording() ?: Toast.makeText(this, "相机服务启动中", Toast.LENGTH_SHORT).show()
         }
@@ -107,23 +116,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun acceptLaunch(intent: Intent, fresh: Boolean): Boolean {
-        val boot = intent.getBooleanExtra(EXTRA_AUTO_START_FROM_BOOT, false)
-        val silent = intent.getBooleanExtra(EXTRA_SILENT_MODE, false)
-        if (fresh && !boot && !silent && !MainActivityLauncher.isServiceLaunch(intent)) {
+        if (fresh && !MainActivityLauncher.isServiceLaunch(intent)) {
             ManualExit.resume(this)
         }
         if (ManualExit.isActive(this)) {
             finish()
             return false
         }
-        // Boot is an automatic launch, never a manual recording command.
-        hideWhenRecording = boot && silent
         return true
     }
 
-    override fun onPause() {
+    override fun onStop() {
         serviceBinder.unbind()
-        super.onPause()
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -135,8 +140,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun onServiceChanged(camera: CameraServiceUiApi?) {
         if (service === camera) return
+        uiStateCollector?.cancel()
+        uiStateCollector = null
         service?.let { previous ->
-            previous.setUiStatusListener(null)
             previewBinder.unbind()
             previous.setUiVisibility(false, null)
             recordingUi.render(null)
@@ -146,12 +152,10 @@ class MainActivity : AppCompatActivity() {
         camera.ensureReadyAfterPermissions()
         camera.setUiVisibility(true) { moveTaskToBack(true) }
         previewBinder.bind()
-        camera.setUiStatusListener { status ->
-            recordingUi.render(status)
-            previewBinder.updatePlaceholders()
-            if (hideWhenRecording && (status.camera.recording || !status.wanted)) {
-                hideWhenRecording = false
-                moveTaskToBack(true)
+        uiStateCollector = lifecycleScope.launch {
+            camera.uiState.collect { state ->
+                recordingUi.render(state)
+                previewBinder.render(state)
             }
         }
     }

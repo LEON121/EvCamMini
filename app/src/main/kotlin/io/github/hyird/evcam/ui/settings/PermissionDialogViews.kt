@@ -25,7 +25,12 @@ internal data class PermissionLogViews(val container: ScrollView, val text: Text
 }
 
 internal class PermissionDialogViews(private val context: Context) {
-    fun rootScroll(): ScrollView = ScrollView(context).apply {
+    fun rootScroll(onWindowFocus: () -> Unit): ScrollView = object : ScrollView(context) {
+        override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+            super.onWindowFocusChanged(hasWindowFocus)
+            if (hasWindowFocus) onWindowFocus()
+        }
+    }.apply {
         isVerticalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
         clipToPadding = false
@@ -41,28 +46,10 @@ internal class PermissionDialogViews(private val context: Context) {
     fun permissionRow(
         title: String,
         grantedProvider: () -> Boolean,
-        subtitleProvider: () -> String,
+        description: String,
         refreshers: MutableList<() -> Unit>,
         buttonText: String = "去授权",
         onClick: () -> Unit,
-    ): View {
-        val granted = grantedProvider()
-        val row = cardRow(title, subtitleProvider(), granted, buttonText, onClick)
-        val statusView = (((row as? LinearLayout)?.getChildAt(0) as? LinearLayout)?.getChildAt(1) as? TextView)
-        refreshers.add {
-            val isGranted = grantedProvider()
-            statusView?.text = subtitleProvider()
-            statusView?.setTextColor(statusColor(isGranted))
-        }
-        return row
-    }
-
-    fun cardRow(
-        title: String,
-        subtitle: String,
-        granted: Boolean? = null,
-        buttonText: String? = null,
-        onClick: (() -> Unit)? = null,
     ): View {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -80,17 +67,26 @@ internal class PermissionDialogViews(private val context: Context) {
                 marginEnd = dp(20)
             }
         }
+        val status = cardSubtitle("")
         texts.addView(cardTitle(title))
-        texts.addView(cardSubtitle(subtitle).apply {
-            if (granted != null) setTextColor(statusColor(granted))
-        })
+        texts.addView(status)
         row.addView(texts)
-        if (buttonText != null && onClick != null) {
-            row.addView(button(buttonText, primary = false).apply {
-                minWidth = dp(128)
-                setOnClickListener { onClick() }
-            })
+
+        val action = button(buttonText, primary = false).apply {
+            minWidth = dp(128)
+            setOnClickListener { onClick() }
         }
+        row.addView(action)
+
+        val refresh = {
+            val granted = grantedProvider()
+            status.text = statusText(granted, description)
+            status.setTextColor(statusColor(granted))
+            action.isEnabled = !granted
+            action.text = if (granted) "已授权" else buttonText
+        }
+        refreshers.add(refresh)
+        refresh()
         return row
     }
 
@@ -192,6 +188,9 @@ internal class PermissionDialogViews(private val context: Context) {
 
     private fun statusColor(granted: Boolean): Int =
         color(if (granted) R.color.status_success else R.color.status_warning)
+
+    private fun statusText(granted: Boolean, description: String): String =
+        "$description\n${if (granted) "已授权 ✓" else "未授权 ✗"}"
 
     fun color(resId: Int): Int = ContextCompat.getColor(context, resId)
 

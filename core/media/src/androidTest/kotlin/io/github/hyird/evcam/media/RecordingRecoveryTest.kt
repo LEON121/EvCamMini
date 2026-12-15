@@ -1,7 +1,6 @@
 package io.github.hyird.evcam.media
 
 import android.graphics.Color
-import android.graphics.SurfaceTexture
 import android.media.MediaExtractor
 import android.os.SystemClock
 import android.view.Surface
@@ -11,6 +10,8 @@ import io.github.hyird.evcam.media.jni.GlesNative
 import io.github.hyird.evcam.media.jni.NativeMetricsSnapshot
 import io.github.hyird.evcam.media.jni.NativePlayback
 import io.github.hyird.evcam.media.playback.PlaybackCacheMaintainer
+import io.github.hyird.evcam.media.recording.RecordingStage
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,14 +32,12 @@ class RecordingRecoveryTest {
         val directory = File(root, "EVCam_Video/recordings").apply { check(mkdirs()) }
         val roots = arrayOf(directory.absolutePath)
         val handle = GlesNative.create()
-        var input: SurfaceTexture? = null
         var surface: Surface? = null
         try {
             check(handle != 0L) { GlesNative.getLastError() }
-            input = SurfaceTexture(GlesNative.createTexture(handle, 0))
-            input.setDefaultBufferSize(160, 120)
-            check(GlesNative.bindInput(handle, 0, input)) { GlesNative.getLastError() }
-            surface = Surface(input)
+            surface = checkNotNull(GlesNative.createInputSurface(handle, 0, 160, 120)) {
+                GlesNative.getLastError()
+            }
             check(GlesNative.startRecording(handle, directory.absolutePath, 320, 240, 2_000_000, 30,
                 60_000, 1_704_067_200_000L, 0, "", false, PlaybackCacheMaintainer.SegmentListener(context))) {
                 GlesNative.getLastError()
@@ -50,11 +49,10 @@ class RecordingRecoveryTest {
                 val canvas = surface.lockCanvas(null)
                 canvas.drawColor(if (frame++ % 2 == 0) Color.RED else Color.BLUE)
                 surface.unlockCanvasAndPost(canvas)
-                GlesNative.signalFrame(handle, 0)
                 SystemClock.sleep(32)
                 metrics.read(handle)
-                check(SystemClock.elapsedRealtime() < deadline && metrics.active) { GlesNative.getLastError() }
-            } while (metrics.recording().encodedSamples < 4)
+                check(SystemClock.elapsedRealtime() < deadline && metrics.active) { GlesNative.recordingError(handle) }
+            } while (metrics.recording().writtenSamples < 4)
             val live = directory.listFiles()!!.single { it.name.endsWith(".mp4.recording") }
             val final = File(live.path.removeSuffix(".recording"))
             NativePlayback.recover(roots)
@@ -63,7 +61,7 @@ class RecordingRecoveryTest {
             // Keep the journal descriptor open across unlink so the fixture has
             // the writer's exact final sample hashes, including any drained EOS.
             val journal = RandomAccessFile(live.path + ".idx", "r").use { stream ->
-                check(GlesNative.stopRecording(handle, 2_000)) { GlesNative.getLastError() }
+                assertEquals(RecordingStage.NONE, runBlocking { GlesNative.stopRecording(handle, 2_000) {} })
                 ByteArray(stream.length().toInt()).also { stream.readFully(it) }
             }
             val samples = timestamps(final)
@@ -72,12 +70,17 @@ class RecordingRecoveryTest {
             // Simulate a previously protected recording interrupted before publication.
             assertTrue(NativePlayback.setLocked(roots, final.path, true))
             check(final.renameTo(live))
+            File(live.path + ".idx").writeBytes(journal)
             val broken = File(directory, "20240201_000001.mp4.recording")
             val corrupt = File(directory, "20240201_000002.mp4.recording")
             val tail = File(directory, "20240201_000003.mp4.recording")
             val missingMovie = interruptedMdat(complete)
             broken.writeBytes(missingMovie)
             File(broken.path + ".idx").writeBytes(journal)
+            // 曾在排他占位后断电，不能覆盖空文件或已有后缀，锁必须随重封装成片保留。
+            val placeholder = File(broken.path.removeSuffix(".recording")).apply { check(createNewFile()) }
+            val originalLock = File(placeholder.path + ".lock").apply { check(createNewFile()) }
+            val occupied = File(directory, "20240201_000001_001.mp4.recording.idx").apply { writeBytes(journal) }
             // The same index may not authorize mismatched sample bytes.
             val damaged = missingMovie.copyOf()
             val firstNal = ByteBuffer.wrap(damaged).getInt(0) + 16 + 4
@@ -92,7 +95,7 @@ class RecordingRecoveryTest {
             val entries = NativePlayback.scan(roots, photos = false).associateBy { it.path }
             assertEquals(3, entries.size)
             assertTrue(entries.getValue(final.path).locked)
-            assertFalse(live.exists())
+            assertFalse(live.exists() || File(live.path + ".idx").exists())
             assertArrayEquals(complete, final.readBytes())
             assertFalse(NativePlayback.deleteVideo(roots, final.path))
             assertTrue(NativePlayback.setLocked(roots, final.path, false))
@@ -102,7 +105,11 @@ class RecordingRecoveryTest {
             assertTrue(NativePlayback.setLocked(roots, final.path, false))
             assertTrue(NativePlayback.deleteVideo(roots, final.path))
 
-            val repaired = File(broken.path.removeSuffix(".recording"))
+            val repaired = File(directory, "20240201_000001_002.mp4")
+            assertTrue(entries.getValue(repaired.path).locked)
+            assertFalse(NativePlayback.deleteVideo(roots, repaired.path))
+            assertTrue(placeholder.isFile && placeholder.length() == 0L && originalLock.isFile)
+            assertArrayEquals(journal, occupied.readBytes())
             assertTimestamps(samples.dropLast(1), repaired)
             assertFalse(broken.exists() || File(broken.path + ".idx").exists())
             assertArrayEquals(damaged, corrupt.readBytes())
@@ -113,14 +120,17 @@ class RecordingRecoveryTest {
 
             // Re-entry may not overwrite a completed recording, even if a new
             // valid staging file has the exact same timestamp.
-            broken.writeBytes(complete)
+            val conflict = File(repaired.path + ".recording").apply { writeBytes(complete) }
+            val conflictIndex = File(conflict.path + ".idx").apply { writeBytes(journal) }
             NativePlayback.recover(roots)
             assertTimestamps(samples.dropLast(1), repaired)
-            assertArrayEquals(complete, broken.readBytes())
+            assertArrayEquals(complete, conflict.readBytes())
+            assertArrayEquals(journal, conflictIndex.readBytes())
+            assertTrue(NativePlayback.scan(roots, false, arrayOf(repaired.path)).single().locked)
+            assertFalse(directory.listFiles()!!.any { ".repair-" in it.name })
         } finally {
-            if (handle != 0L) GlesNative.release(handle)
             surface?.release()
-            input?.release()
+            if (handle != 0L) GlesNative.release(handle)
             root.deleteRecursively()
         }
     }

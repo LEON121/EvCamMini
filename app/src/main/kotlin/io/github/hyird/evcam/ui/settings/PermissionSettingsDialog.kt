@@ -18,6 +18,7 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.github.hyird.evcam.R
 import io.github.hyird.evcam.permissions.AdbPermissionHelper
+import io.github.hyird.evcam.permissions.PermissionStatusChecker
 import io.github.hyird.evcam.permissions.SystemWhitelistHelper
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -37,7 +38,7 @@ object PermissionSettingsDialog {
         val views = PermissionDialogViews(context)
         val refreshers = mutableListOf<() -> Unit>()
         val refreshAll = { refreshers.forEach { it() } }
-        val root = views.rootScroll()
+        val root = views.rootScroll(refreshAll)
         val content = views.contentColumn()
         root.addView(content)
 
@@ -46,11 +47,12 @@ object PermissionSettingsDialog {
         }
         content.addView(views.description("请确保以下权限已授予，以保证录像、回放和车机避让功能稳定运行"))
         content.addView(adbCard(context, views, refreshAll))
+        content.addView(g2dOptimizationCard(context, views))
         content.addView(views.sectionTitle("基础权限"))
         content.addView(views.permissionRow(
             title = "相机权限",
             grantedProvider = { PermissionStatusChecker.hasCameraPermission(context) },
-            subtitleProvider = { PermissionStatusChecker.statusText(PermissionStatusChecker.hasCameraPermission(context), "用于录制视频和预览") },
+            description = "用于录制视频和预览",
             refreshers = refreshers,
         ) {
             PermissionSettingsNavigator.requestRuntimePermissions(context, arrayOf(Manifest.permission.CAMERA))
@@ -59,7 +61,7 @@ object PermissionSettingsDialog {
             content.addView(views.permissionRow(
                 title = "通知权限",
                 grantedProvider = { PermissionStatusChecker.hasNotificationPermission(context) },
-                subtitleProvider = { PermissionStatusChecker.statusText(PermissionStatusChecker.hasNotificationPermission(context), "用于显示前台录制服务通知") },
+                description = "用于显示前台录制服务通知",
                 refreshers = refreshers,
             ) {
                 PermissionSettingsNavigator.requestRuntimePermissions(context, arrayOf(Manifest.permission.POST_NOTIFICATIONS))
@@ -68,7 +70,7 @@ object PermissionSettingsDialog {
         content.addView(views.permissionRow(
             title = "媒体文件权限",
             grantedProvider = { PermissionStatusChecker.hasMediaPermissions(context) },
-            subtitleProvider = { PermissionStatusChecker.statusText(PermissionStatusChecker.hasMediaPermissions(context), "用于读取录像和图片回放列表") },
+            description = "用于读取录像和图片回放列表",
             refreshers = refreshers,
         ) {
             PermissionSettingsNavigator.requestRuntimePermissions(context, PermissionStatusChecker.mediaPermissions())
@@ -78,7 +80,7 @@ object PermissionSettingsDialog {
         content.addView(views.permissionRow(
             title = "所有文件访问权限",
             grantedProvider = { PermissionStatusChecker.hasAllFilesAccess() },
-            subtitleProvider = { PermissionStatusChecker.statusText(PermissionStatusChecker.hasAllFilesAccess(), "用于访问 U 盘和公共目录") },
+            description = "用于访问 U 盘和公共目录",
             refreshers = refreshers,
         ) {
             PermissionSettingsNavigator.openManageAllFiles(context)
@@ -86,7 +88,7 @@ object PermissionSettingsDialog {
         content.addView(views.permissionRow(
             title = "悬浮窗权限",
             grantedProvider = { PermissionStatusChecker.canDrawOverlays(context) },
-            subtitleProvider = { PermissionStatusChecker.statusText(PermissionStatusChecker.canDrawOverlays(context), "用于悬浮窗和后台唤醒") },
+            description = "用于悬浮窗和后台唤醒",
             refreshers = refreshers,
         ) {
             PermissionSettingsNavigator.openOverlaySettings(context)
@@ -94,7 +96,7 @@ object PermissionSettingsDialog {
         content.addView(views.permissionRow(
             title = "无障碍服务",
             grantedProvider = { PermissionStatusChecker.isAccessibilityEnabled(context) },
-            subtitleProvider = { PermissionStatusChecker.statusText(PermissionStatusChecker.isAccessibilityEnabled(context), "识别前台窗口，用于全景和泊车避让") },
+            description = "识别前台窗口，用于全景和泊车避让",
             refreshers = refreshers,
             buttonText = "去启用",
         ) {
@@ -103,7 +105,7 @@ object PermissionSettingsDialog {
         content.addView(views.permissionRow(
             title = "使用情况访问权限",
             grantedProvider = { PermissionStatusChecker.hasUsageStatsPermission(context) },
-            subtitleProvider = { PermissionStatusChecker.statusText(PermissionStatusChecker.hasUsageStatsPermission(context), "全景/泊车避让需要检测前台应用") },
+            description = "全景/泊车避让需要检测前台应用",
             refreshers = refreshers,
         ) {
             PermissionSettingsNavigator.openUsageStatsSettings(context)
@@ -111,7 +113,7 @@ object PermissionSettingsDialog {
         content.addView(views.permissionRow(
             title = "电池优化",
             grantedProvider = { PermissionStatusChecker.isIgnoringBatteryOptimizations(context) },
-            subtitleProvider = { PermissionStatusChecker.statusText(PermissionStatusChecker.isIgnoringBatteryOptimizations(context), "关闭可防止应用被系统休眠") },
+            description = "关闭可防止应用被系统休眠",
             refreshers = refreshers,
             buttonText = "去设置",
         ) {
@@ -132,9 +134,48 @@ object PermissionSettingsDialog {
         return root
     }
 
-    private fun adbCard(context: Context, views: PermissionDialogViews, refreshAll: () -> Unit): View {
+    private fun adbCard(context: Context, views: PermissionDialogViews, refreshAll: () -> Unit): View =
+        actionCard(
+            context,
+            views,
+            title = "ADB 一键获取权限",
+            description = "通过本机 ADB (localhost:5555) 自动授予应用所需权限",
+            buttonText = "一键获取权限",
+            progressText = "正在执行…",
+        ) { log ->
+            val success = AdbPermissionHelper(context).grantAllPermissions(log)
+            refreshAll()
+            Toast.makeText(context, if (success) "权限获取完成" else "部分权限获取失败", Toast.LENGTH_SHORT).show()
+        }
+
+    private fun g2dOptimizationCard(context: Context, views: PermissionDialogViews): View =
+        actionCard(
+            context,
+            views,
+            title = "录像调度优化",
+            description = "临时调整录像相关系统调度，减轻高负载掉帧。重启车机后恢复默认。",
+            buttonText = "一键优化",
+            progressText = "正在优化…",
+        ) { log ->
+            val success = AdbPermissionHelper(context).optimizeG2dAffinity(log)
+            Toast.makeText(
+                context,
+                if (success) "优化已完成（重启后恢复默认）" else "优化未完成，请查看日志",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+
+    private fun actionCard(
+        context: Context,
+        views: PermissionDialogViews,
+        title: String,
+        description: String,
+        buttonText: String,
+        progressText: String,
+        action: suspend ((String) -> Unit) -> Unit,
+    ): View {
         val log = views.logView()
-        val button = views.button("一键获取权限", primary = true)
+        val button = views.button(buttonText, primary = true)
         val card = views.verticalCard()
         val topRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -146,18 +187,14 @@ object PermissionSettingsDialog {
                 marginEnd = views.dp(20)
             }
         }
-        texts.addView(views.cardTitle("ADB 一键获取权限"))
-        texts.addView(views.cardSubtitle("通过本机 ADB (localhost:5555) 自动授予所有权限"))
+        texts.addView(views.cardTitle(title))
+        texts.addView(views.cardSubtitle(description))
         topRow.addView(texts)
         topRow.addView(button)
         card.addView(topRow)
         card.addView(log.container)
         button.setOnClickListener {
-            runAction(button, log, "正在执行…") {
-                val success = AdbPermissionHelper(context).grantAllPermissions(log::append)
-                refreshAll()
-                Toast.makeText(context, if (success) "权限获取完成" else "部分权限获取失败", Toast.LENGTH_SHORT).show()
-            }
+            runAction(button, log, progressText) { action(log::append) }
         }
         return card
     }
@@ -169,7 +206,7 @@ object PermissionSettingsDialog {
         val restoreButton = views.button("恢复系统白名单", primary = false)
         val card = views.verticalCard()
         card.addView(views.cardTitle("银河 E5（E245）系统白名单"))
-        card.addView(views.cardSubtitle("将 EVCam 添加到车机系统启动列表和后台白名单，防止深度睡眠后被杀"))
+        card.addView(views.cardSubtitle("将 EVCam 添加到车机系统启动列表和后台白名单。配置和恢复时会检查 ADB shell 权限，必要时尝试切换到 root。"))
 
         val actionRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -194,7 +231,7 @@ object PermissionSettingsDialog {
         restoreButton.setOnClickListener {
             MaterialAlertDialogBuilder(context, R.style.Theme_Cam_MaterialAlertDialog)
                 .setTitle("恢复确认")
-                .setMessage("此操作将从备份恢复车机系统白名单配置，恢复后需要重启车机。确认恢复？")
+                .setMessage("将从备份恢复车机系统白名单。$ROOT_NOTICE\n\n恢复后请重启车机。")
                 .setPositiveButton("确认恢复") { _, _ -> runWhitelist(context, restoreButton, restoreLog, restore = true) }
                 .setNegativeButton("取消", null)
                 .show()
@@ -247,7 +284,7 @@ object PermissionSettingsDialog {
         box.addView(TextView(context).apply {
             text = "此操作将修改车机系统分区配置文件，请仔细确认：\n\n" +
                 "1. 仅适用于银河 E5（E245）车机\n" +
-                "2. 需要设备已打开 USB 调试\n" +
+                "2. 需要设备已打开 USB 调试。$ROOT_NOTICE\n" +
                 "3. 将修改 system/vendor 分区配置文件\n" +
                 "4. 修改前会自动备份原文件\n" +
                 "5. 修改完成后需要重启车机才能生效\n" +
@@ -301,4 +338,7 @@ object PermissionSettingsDialog {
             onConfirmed()
         }
     }
+
+    private const val ROOT_NOTICE = "若 ADB shell 不是 root，应用会尝试切换并重启 adbd，调试连接可能中断。" +
+        "调试服务可能保持 root 权限，应用仅在确认 UID 为 0 后继续。"
 }

@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
 
 class SettingsActivity : AppCompatActivity() {
     private lateinit var root: FrameLayout
-    private val cards by lazy { SettingsCardFactory(this) }
+    internal val cards by lazy { SettingsCardFactory(this) }
     private val recordingSection by lazy { RecordingSettingsSection(this, cards) }
     private val storageSection by lazy { StorageSettingsSection(this, cards) }
     private val avoidanceSection by lazy { AvoidanceSettingsSection(this, cards) }

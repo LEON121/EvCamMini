@@ -7,12 +7,20 @@ import io.github.hyird.evcam.media.jni.NativePlayback
 import io.github.hyird.evcam.media.playback.PlaybackMaintenance.Refresh
 import io.github.hyird.evcam.platform.concurrent.MediaParallelism
 import io.github.hyird.evcam.platform.log.AppLog
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
-import java.io.File
+
+enum class PlaybackChange { VIDEOS, PHOTOS }
 
 object PlaybackCacheMaintainer {
     private const val TAG = "PlaybackIndex"
@@ -20,8 +28,15 @@ object PlaybackCacheMaintainer {
     private val maintenance = PlaybackMaintenance()
     private val segments = PendingSegments()
     private val thumbnails = PendingSegments()
+    private val capturedThumbnails = ConcurrentHashMap<String, ByteArray>()
     private val cache = PlaybackListCache { maintenance.scanned(SystemClock.elapsedRealtime()) }
     @Volatile private var photoRevision = 0L
+
+    private val changeEvents = MutableSharedFlow<PlaybackChange>(
+        extraBufferCapacity = 16,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val changes: SharedFlow<PlaybackChange> = changeEvents.asSharedFlow()
 
     // Recovery and sidecar decoding never occupy the index owner.
     private val process = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineName("Playback"))
@@ -34,24 +49,40 @@ object PlaybackCacheMaintainer {
     /** Kept by the writer until EOS. The codec callback only posts, never touches storage. */
     internal class SegmentListener(context: Context) {
         private val app = context.applicationContext
+        @Volatile var latest: File? = null
+            private set
 
-        fun onNativeSegmentFinalized(path: String) {
+        fun onNativeSegmentFinalized(path: String) = onNativeSegmentFinalized(path, null)
+
+        fun onNativeSegmentFinalized(path: String, rgba: ByteArray?) {
+            latest = File(path)
+            if (rgba != null && rgba.isNotEmpty() && capturedThumbnails.size < MAX_REQUESTS) {
+                capturedThumbnails[path] = rgba
+            }
             if (segments.offer(path)) process.launch(index) {
                 val batch = segments.drain()
                 if (requests.attempt(false) { cache.segmentsFinalized(app, batch) }) {
-                    PlaybackCacheEvents.notifyChanged(app, "segment_finalized", batch.paths.singleOrNull())
+                    changeEvents.tryEmit(PlaybackChange.VIDEOS)
                 }
             }
             if (thumbnails.offer(path)) process.launch(MediaParallelism.thumbnailIo) {
                 // Sidecars are optional; overflow is generated on demand in the grid.
                 for (video in thumbnails.drain().paths) {
-                    requests.attempt(null) { PlaybackImages.ensureThumbnail(app, File(video)) }
+                    val pixels = capturedThumbnails.remove(video)
+                    val updated = if (pixels != null) {
+                        requests.attempt(false) { PlaybackImages.saveCapturedThumbnail(app, File(video), pixels) }
+                    } else {
+                        // Avoid competing with the opening IDR and file setup of the next segment.
+                        if (maintenance.recordingActive) delay(2_500L)
+                        requests.attempt(null) { PlaybackImages.ensureThumbnail(app, File(video)) } != null
+                    }
+                    if (updated) changeEvents.tryEmit(PlaybackChange.VIDEOS)
                 }
             }
         }
     }
 
-    fun setRecordingActive(active: Boolean) {
+    internal fun setRecordingActive(active: Boolean) {
         maintenance.recordingActive = active
     }
 
@@ -61,11 +92,14 @@ object PlaybackCacheMaintainer {
         if (!maintenance.requestRecovery()) return
         process.launch(recovery) {
             maintenance.beginRecovery()
+            val startedMs = SystemClock.elapsedRealtime()
             try {
                 requests.attempt(Unit) {
                     if (NativePlayback.isLoaded) NativePlayback.recover(PlaybackListCache.videoRoots(app))
                 }
             } finally {
+                val elapsedMs = SystemClock.elapsedRealtime() - startedMs
+                if (elapsedMs >= 50L) AppLog.perf(TAG, "recoverRecordings", elapsedMs)
                 maintenance.finishRecovery()
                 refresh(app, Refresh.RECOVERY)
             }
@@ -80,7 +114,7 @@ object PlaybackCacheMaintainer {
             val requested = maintenance.beginRefresh(SystemClock.elapsedRealtime()) ?: return@launch
             try {
                 if (requests.attempt(false) { cache.refresh(app) }) {
-                    PlaybackCacheEvents.notifyChanged(app, if (requested == Refresh.RECOVERY) "recovery" else "refresh")
+                    changeEvents.tryEmit(PlaybackChange.VIDEOS)
                 }
             } finally {
                 maintenance.finishRefresh()
@@ -106,23 +140,42 @@ object PlaybackCacheMaintainer {
 
     suspend fun setLocked(context: Context, file: File, locked: Boolean): Boolean {
         val app = context.applicationContext
-        return edit(app, "lock", file) { cache.setLocked(app, file, locked) }
+        return edit(PlaybackChange.VIDEOS) {
+            cache.setLocked(app, file, locked).also { ok ->
+                if (ok) AppLog.i(TAG, "Video lock changed: ${file.name} locked=$locked")
+                else AppLog.w(TAG, "Video lock failed: ${file.name} locked=$locked")
+            }
+        }
     }
 
     suspend fun deleteVideo(context: Context, file: File): Boolean {
         val app = context.applicationContext
-        return edit(app, "delete", file) { cache.deleteVideo(app, file) }
+        return edit(PlaybackChange.VIDEOS) {
+            cache.deleteVideo(app, file).also { ok ->
+                if (ok) AppLog.i(TAG, "Video deleted: ${file.name}")
+                else AppLog.w(TAG, "Video delete failed: ${file.name}")
+            }
+        }
     }
 
     suspend fun saveSnapshot(context: Context, file: File, positionMs: Int): Boolean {
         val app = context.applicationContext
-        return edit(app, PlaybackCacheEvents.SNAPSHOT, file) {
-            PlaybackImages.saveSnapshot(app, file, positionMs).also { if (it) photoRevision++ }
+        return edit(PlaybackChange.PHOTOS) {
+            val startedMs = SystemClock.elapsedRealtime()
+            PlaybackImages.saveSnapshot(app, file, positionMs).also { ok ->
+                val elapsedMs = SystemClock.elapsedRealtime() - startedMs
+                if (ok) {
+                    photoRevision++
+                    AppLog.perf(TAG, "saveSnapshot", elapsedMs, "video=${file.name} posMs=$positionMs")
+                } else {
+                    AppLog.w(TAG, "Snapshot failed: ${file.name} posMs=$positionMs elapsed=${elapsedMs}ms")
+                }
+            }
         }
     }
 
-    private suspend fun edit(app: Context, reason: String, file: File, action: () -> Boolean) =
+    private suspend fun edit(change: PlaybackChange, action: () -> Boolean) =
         requests.edit {
-            action().also { if (it) PlaybackCacheEvents.notifyChanged(app, reason, file.absolutePath) }
+            action().also { if (it) changeEvents.tryEmit(change) }
         }
 }

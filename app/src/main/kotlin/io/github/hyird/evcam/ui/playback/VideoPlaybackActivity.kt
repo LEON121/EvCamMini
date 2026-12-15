@@ -1,28 +1,30 @@
 package io.github.hyird.evcam.ui.playback
 
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.view.View
 import android.widget.Toast
-import android.content.res.ColorStateList
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.widget.ImageViewCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.GridLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.github.hyird.evcam.R
 import io.github.hyird.evcam.databinding.ActivityVideoPlaybackBinding
-import io.github.hyird.evcam.media.playback.PlaybackCacheEvents
+import io.github.hyird.evcam.media.playback.PlaybackCacheMaintainer
+import io.github.hyird.evcam.media.playback.PlaybackChange
 import io.github.hyird.evcam.ui.settings.SettingsActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.io.File
 
 class VideoPlaybackActivity : AppCompatActivity() {
@@ -32,16 +34,7 @@ class VideoPlaybackActivity : AppCompatActivity() {
     private lateinit var contentLoader: PlaybackContentLoader
     private lateinit var playerController: PlaybackPlayerController
     private var playbackMode = PlaybackMode.NORMAL
-    private var playbackCacheReceiverRegistered = false
     private var deleteDialog: AlertDialog? = null
-
-    private val playbackCacheReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action != PlaybackCacheEvents.ACTION_CHANGED) return
-            val photo = intent.getStringExtra(PlaybackCacheEvents.EXTRA_REASON) == PlaybackCacheEvents.SNAPSHOT
-            if (photo == (playbackMode == PlaybackMode.PHOTO)) contentLoader.cacheChanged()
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -97,6 +90,15 @@ class VideoPlaybackActivity : AppCompatActivity() {
         })
 
         updateTabs()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                PlaybackCacheMaintainer.changes.collect { change ->
+                    if ((change == PlaybackChange.PHOTOS) == (playbackMode == PlaybackMode.PHOTO)) {
+                        contentLoader.cacheChanged()
+                    }
+                }
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -110,12 +112,10 @@ class VideoPlaybackActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        registerPlaybackCacheReceiver()
         contentLoader.start()
     }
 
     override fun onStop() {
-        unregisterPlaybackCacheReceiver()
         contentLoader.stop()
         super.onStop()
     }
@@ -135,23 +135,6 @@ class VideoPlaybackActivity : AppCompatActivity() {
         binding.swipeRefresh.isRefreshing = true
         playerController.clearSelection()
         contentLoader.loadVideos(refresh = true)
-    }
-
-    private fun registerPlaybackCacheReceiver() {
-        if (playbackCacheReceiverRegistered) return
-        ContextCompat.registerReceiver(
-            this,
-            playbackCacheReceiver,
-            IntentFilter(PlaybackCacheEvents.ACTION_CHANGED),
-            ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
-        playbackCacheReceiverRegistered = true
-    }
-
-    private fun unregisterPlaybackCacheReceiver() {
-        if (!playbackCacheReceiverRegistered) return
-        unregisterReceiver(playbackCacheReceiver)
-        playbackCacheReceiverRegistered = false
     }
 
     private fun loadVideos() {

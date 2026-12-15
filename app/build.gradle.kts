@@ -26,8 +26,15 @@ android {
         applicationId = "io.github.hyird.evcam"
         minSdk = libs.versions.androidMinSdk.get().toInt()
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "1.0.2"
+
+        // Build the proposed release without changing the last published version on disk.
+        providers.gradleProperty("evcam.publishVersion").orNull?.let { version ->
+            val (name, code) = version.split('+')
+            versionName = name
+            versionCode = code.toInt()
+        }
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -60,6 +67,7 @@ android {
 dependencies {
     implementation(project(":core:domain"))
     implementation(project(":core:platform"))
+    implementation(project(":core:vehicle"))
     implementation(project(":core:media"))
 
     implementation(libs.appcompat)
@@ -73,5 +81,6 @@ dependencies {
     implementation(libs.coroutines.android)
 
     testImplementation(libs.junit)
+    testImplementation(libs.json)
     testImplementation(libs.coroutines.test)
 }

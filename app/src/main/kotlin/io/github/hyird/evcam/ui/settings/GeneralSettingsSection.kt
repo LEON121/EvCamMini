@@ -1,5 +1,6 @@
 package io.github.hyird.evcam.ui.settings
 
+import android.os.Build
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -9,18 +10,24 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.github.hyird.evcam.R
-import io.github.hyird.evcam.domain.settings.SettingsCategory
 import io.github.hyird.evcam.domain.settings.SettingsSnapshot.CameraMapping
+import io.github.hyird.evcam.log.LogUploadClient
 import io.github.hyird.evcam.platform.log.AppLog
 import io.github.hyird.evcam.platform.settings.StartupSettings
 import io.github.hyird.evcam.platform.settings.VehicleModelSettings
-import io.github.hyird.evcam.service.CameraServiceCommands
 import io.github.hyird.evcam.service.keepalive.KeepAliveStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.util.Locale
 
 class GeneralSettingsSection(
     private val activity: SettingsActivity,
@@ -28,6 +35,7 @@ class GeneralSettingsSection(
 ) {
     private val appUpdates = AppUpdateSettingsCoordinator(activity, cards)
     private var exportJob: Job? = null
+    private var uploadJob: Job? = null
 
     fun versionCard(): View = cards.entryCard(
         title = "版本信息",
@@ -53,12 +61,21 @@ class GeneralSettingsSection(
         return row
     }
 
-    fun logExportCard(): View = cards.entryCard(
-        title = "保存日志",
-        subtitle = "保存本次运行日志，便于排查预览、录制和车机事件问题",
-        buttonText = "保存日志",
-        onClick = { saveLogs() }
-    )
+    fun logExportCard(): View = cards.cardRow().apply {
+        addView(cards.cardTexts(
+            title = "诊断日志",
+            subtitle = "保存或上传本次运行日志，便于排查预览、录制和车机事件问题",
+        ))
+        addView(cards.actionButton("保存", ::saveLogs).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { marginEnd = cards.dp(12) }
+        })
+        lateinit var upload: TextView
+        upload = cards.actionButton("上传", { uploadLogs(upload) })
+        addView(upload)
+    }
 
     fun vehicleModelCard(modelId: String, onChanged: () -> Unit): View {
         val models = VehicleModelSettings.models
@@ -74,7 +91,6 @@ class GeneralSettingsSection(
         val summaryText = texts.getChildAt(1) as TextView
 
         fun applyVehicle() {
-            CameraServiceCommands.notifySettingsChanged(activity, SettingsCategory.VEHICLE)
             summaryText.text = vehicleModelSubtitle()
             onChanged()
         }
@@ -183,7 +199,6 @@ class GeneralSettingsSection(
         checked = StartupSettings.isAutoStartOnBoot(activity),
         onCheckedChange = { enabled ->
             StartupSettings.setAutoStartOnBoot(activity, enabled)
-            CameraServiceCommands.notifySettingsChanged(activity, SettingsCategory.STARTUP)
             AppLog.i(TAG, "autoStartOnBoot=$enabled")
         }
     )
@@ -194,7 +209,6 @@ class GeneralSettingsSection(
         checked = StartupSettings.isAutoStartRecording(activity),
         onCheckedChange = { enabled ->
             StartupSettings.setAutoStartRecording(activity, enabled)
-            CameraServiceCommands.notifySettingsChanged(activity, SettingsCategory.STARTUP)
             AppLog.i(TAG, "autoStartRecording=$enabled")
         }
     )
@@ -210,6 +224,57 @@ class GeneralSettingsSection(
             } else {
                 Toast.makeText(activity, "暂无日志可保存", Toast.LENGTH_SHORT).show()
                 AppLog.w(TAG, "manual log export skipped: empty buffer or write failed")
+            }
+        }
+    }
+
+    private fun uploadLogs(button: TextView) {
+        if (uploadJob?.isActive == true) return
+        uploadJob = activity.homeScope.launch {
+            button.isEnabled = false
+            button.text = "上传中…"
+            val app = activity.applicationContext
+            try {
+                AppLog.i(TAG, "manual log upload requested")
+                val lines = AppLog.collectCurrentLogs(app)
+                if (lines.isEmpty()) {
+                    Toast.makeText(activity, "暂无日志可上传", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                val result = coroutineScope {
+                    val client = LogUploadClient(coroutineContext.job)
+                    val worker = async(Dispatchers.IO) {
+                        val packageInfo = app.packageManager.getPackageInfo(app.packageName, 0)
+                        val metadata = LogUploadClient.Metadata(
+                            versionName = packageInfo.versionName ?: "未知",
+                            versionCode = packageInfo.longVersionCode,
+                            vehicleModel = VehicleModelSettings.getModelId(app),
+                            device = "${Build.MANUFACTURER} ${Build.MODEL} (SDK ${Build.VERSION.SDK_INT})",
+                        )
+                        client.upload(lines, metadata)
+                    }
+                    try {
+                        worker.await()
+                    } finally {
+                        if (!worker.isCompleted) {
+                            withContext(NonCancellable + Dispatchers.IO) { client.disconnect() }
+                        }
+                    }
+                }
+                val size = String.format(Locale.US, "%.1f KB", result.compressedBytes / 1024.0)
+                AppLog.i(TAG, "manual log uploaded: id=${result.id} bytes=${result.compressedBytes} lines=${result.lineCount}")
+                val summary = "上传成功（$size，${result.lineCount} 行）"
+                MaterialAlertDialogBuilder(activity, R.style.Theme_Cam_MaterialAlertDialog)
+                    .setTitle("日志已上传")
+                    .setMessage(if (result.id.isBlank()) summary else "$summary\n\n日志编号：${result.id}")
+                    .setPositiveButton("确定", null)
+                    .show()
+            } catch (error: IOException) {
+                AppLog.w(TAG, "manual log upload failed", error)
+                Toast.makeText(activity, "日志上传失败：${error.message ?: "网络异常"}", Toast.LENGTH_LONG).show()
+            } finally {
+                button.isEnabled = true
+                button.text = "上传"
             }
         }
     }

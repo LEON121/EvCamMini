@@ -4,7 +4,9 @@
 #endif
 
 #include "playback/staging.h"
-#include "recording/recovery_index.h"
+#include "playback/recovery_samples.h"
+#include "recording/recording_health.h"
+#include "recording/sample_queue.h"
 #include "recording/segment_budget.h"
 #include "recording/segment_file.h"
 #include "recording/segment_timeline.h"
@@ -12,6 +14,25 @@
 #include <cassert>
 #include <cstdlib>
 #include <cstring>
+
+// 此独立可执行文件只替换车机不支持的两个系统调用。占位、改名、扫描、
+// 锁和清理仍在真实目录上执行，包含单独编译的 playback/storage.cpp。
+extern "C" int renameat2(int, const char*, int, const char*, unsigned int) noexcept {
+    errno = ENOSYS;
+    return -1;
+}
+
+static int linkError = ENOSYS;
+static bool replaceSource = false;
+extern "C" int linkat(int dir, const char* source, int, const char*, int) noexcept {
+    if (replaceSource) {
+        assert(renameat(dir, source, dir, "original") == 0);
+        const int other = openat(dir, source, O_CREAT | O_EXCL | O_WRONLY, 0600);
+        assert(other >= 0 && write(other, "X", 1) == 1 && close(other) == 0);
+    }
+    errno = linkError;
+    return -1;
+}
 
 namespace {
 
@@ -25,6 +46,8 @@ void rotatesOnlyAtSyncWithoutDrifting() {
     assert(sample.action == Action::Skip && sample.requestSync);
     sample = timeline.next(230400, true);
     assert(sample.action == Action::Start && sample.wallMs == 55730 && sample.presentationUs == 0);
+    assert(timeline.remainingMs(sample.wallMs) == 4270);
+    assert(timeline.remainingMs(60301) == 0);
 
     // A keyframe just before the wall-clock boundary stays in the old file.
     sample = timeline.next(4460000, true);
@@ -82,15 +105,31 @@ void durationChangesFromTheOpeningSync() {
 }
 
 void budgetsActualRateWithoutExtrapolatingOneKeyframe() {
+    using evcam::writer::observedRate;
     using evcam::writer::spaceTarget;
-    const auto configured = spaceTarget(8000000, 60000, 0, 0, 0);
+    const auto configured = spaceTarget(8000000, 60000, 0, 0);
     assert(configured > 60000000);  // No rolling deletion still needs room to record.
-    assert(spaceTarget(8000000, 60000, 0, 5000000, 5000000) == configured);
-    assert(spaceTarget(8000000, 60000, 0, 2000000, 1000) == configured);
-    const auto measured = spaceTarget(8000000, 60000, 0, 10000000, 5000000);
+    assert(spaceTarget(8000000, 60000, 0, observedRate(5000000, 5000000)) == configured);
+    assert(spaceTarget(8000000, 60000, 0, observedRate(2000000, 1000)) == configured);
+    const auto rate = observedRate(10000000, 5000000);
+    const auto measured = spaceTarget(8000000, 60000, 0, rate);
     assert(measured > 120000000);
-    assert(spaceTarget(8000000, 60000, 1LL << 32, 10000000, 5000000) == measured + (1LL << 32));
+    assert(spaceTarget(8000000, 60000, 0, rate, 5000) == measured + 11250000);
+    assert(spaceTarget(8000000, 60000, 1LL << 32, rate) == measured + (1LL << 32));
     assert(spaceTarget(INT32_MAX, INT64_MAX, INT64_MAX, INT64_MAX, 1000000) == INT64_MAX);
+}
+
+void firstFailureBelongsToOneRecording() {
+    using evcam::RecordingFault;
+    using evcam::RecordingStage;
+    RecordingFault storage;
+    storage.record(RecordingStage::Sync, "volume removed");
+    storage.record(RecordingStage::Drain, "no EOS");
+    RecordingFault encoder;
+    assert(encoder.stage() == RecordingStage::None && encoder.message().empty());
+    encoder.record(RecordingStage::Codec, "unexpected output");
+    assert(storage.stage() == RecordingStage::Sync && storage.message() == "volume removed");
+    assert(encoder.stage() == RecordingStage::Codec && encoder.message() == "unexpected output");
 }
 
 void createMarker(const std::string& path, char value) {
@@ -162,6 +201,90 @@ struct RecordingDirectory {
 
 constexpr int64_t kWallMs = 1742300000000;
 
+void unsupportedLinksUseExclusiveRenameForRecordingAndRecovery() {
+    RecordingDirectory storage;
+    const auto* dir = storage.directory.c_str();
+    assert(evcam::writer::probePublication(dir));
+    SegmentFile file;
+    assert(file.create(dir, kWallMs));
+    const auto target = file.path();
+    assert(write(file.fd(), "V", 1) == 1);
+    const auto installed = file.publish();
+    assert(installed && installed.renameError == ENOSYS && installed.linkError == ENOSYS);
+    checkMarkerAndRemove(target, 'V');
+
+    assert(file.create(dir, kWallMs));
+    assert(write(file.fd(), "M", 1) == 1 && write(file.indexFd(), "I", 1) == 1);
+    linkError = EIO;
+    const auto failed = file.publish();
+    assert(!failed && failed.error == EIO && failed.linkError == EIO);
+    assert(!evcam::writer::probePublication(dir) && errno == EIO);
+    linkError = ENOSYS;
+    createMarker(target + ".lock", 'L');
+    evcam::visitStaging({dir}, [](const evcam::StagedVideo& staged) {
+        const auto path = staged.root + '/' + staged.name;
+        createMarker(path, 'X');  // 验证成功后目标才出现，独占保留必须失败。
+        const auto conflict = staged.publish(staged.source);
+        assert(!conflict && conflict.error == EEXIST);
+        checkMarkerAndRemove(path, 'X');
+        const auto recovered = staged.publish(staged.source);
+        assert(recovered && recovered.renameError == ENOSYS && recovered.linkError == ENOSYS);
+    });
+    checkMarkerAndRemove(target, 'M');
+    checkMarkerAndRemove(target + ".recording.idx", 'I');
+    checkMarkerAndRemove(target + ".lock", 'L');
+}
+
+void sourceChangedDuringFallbackRollsBackOnlyOurReservation() {
+    RecordingDirectory storage;
+    SegmentFile file;
+    assert(file.create(storage.directory, kWallMs));
+    const auto target = file.path();
+    assert(write(file.fd(), "V", 1) == 1 && write(file.indexFd(), "I", 1) == 1);
+    replaceSource = true;
+    const auto result = file.publish();
+    replaceSource = false;
+    assert(!result && result.error == ESTALE && errno == ESTALE);
+    assert(access(target.c_str(), F_OK) == -1 && errno == ENOENT);
+    checkMarkerAndRemove(storage.directory + "/original", 'V');
+    checkMarkerAndRemove(target + ".recording", 'X');
+    checkMarkerAndRemove(target + ".recording.idx", 'I');
+}
+
+void repairedRecordingKeepsProtectionOnUnsupportedStorage() {
+    RecordingDirectory storage;
+    const auto stem = storage.directory + "/20260101_010203";
+    const auto target = stem + ".mp4";
+    const auto stage = target + ".recording";
+    const int placeholder = open(target.c_str(), O_CREAT | O_EXCL | O_WRONLY, 0600);
+    assert(placeholder >= 0 && close(placeholder) == 0);
+    createMarker(target + ".lock", 'L');
+    createMarker(stage, 'T');
+    createMarker(stage + ".idx", 'I');
+    createMarker(stem + "_001.mp4", 'A');
+    evcam::visitStaging({storage.directory}, [](const evcam::StagedVideo& staged) {
+        const auto repair = staged.name + ".repair";
+        const int output = openat(staged.directory, repair.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
+        assert(output >= 0 && write(output, "R", 1) == 1);
+        linkError = EIO;
+        const auto failed = staged.publish(output, repair.c_str());
+        assert(!failed && failed.error == EIO);
+        linkError = ENOSYS;
+        const auto recovered = staged.publish(output, repair.c_str());
+        assert(recovered && recovered.linkError == ENOSYS);
+        assert(close(output) == 0);
+    });
+    const auto recovered = stem + "_002.mp4";
+    struct stat info{};
+    assert(stat(target.c_str(), &info) == 0 && info.st_size == 0);
+    assert(stat((recovered + ".lock").c_str(), &info) == 0 && info.st_size == 0);
+    checkMarkerAndRemove(recovered, 'R');
+    checkMarkerAndRemove(stem + "_001.mp4", 'A');
+    checkMarkerAndRemove(stage + ".idx", 'I');
+    checkMarkerAndRemove(target + ".lock", 'L');
+    assert(unlink(target.c_str()) == 0 && unlink((recovered + ".lock").c_str()) == 0);
+}
+
 void collisionSkipsProtectedAndUnfinishedFiles() {
     RecordingDirectory storage;
     SegmentFile file;
@@ -204,6 +327,19 @@ void lateOrphanMarkerCannotBeInherited() {
     assert(access((file.path() + ".lock").c_str(), F_OK) != 0);
     checkMarkerAndRemove(first + ".lock", 'L');
     checkMarkerAndRemove(file.path(), 'N');
+
+    // Contiguous preallocation keeps logical st_size exact and trims unused tail extents.
+    SegmentFile preallocated;
+    assert(preallocated.create(storage.directory, kWallMs + 2000, 4LL << 20));
+    assert(write(preallocated.fd(), "MP4DATA", 7) == 7);
+    struct stat beforeTrim{};
+    assert(fstat(preallocated.fd(), &beforeTrim) == 0 && beforeTrim.st_size == 7);
+    preallocated.trimPreallocation();
+    struct stat afterTrim{};
+    assert(fstat(preallocated.fd(), &afterTrim) == 0 && afterTrim.st_size == 7);
+    assert(afterTrim.st_blocks <= beforeTrim.st_blocks);
+    assert(preallocated.publish());
+    assert(unlink(preallocated.path().c_str()) == 0);
 }
 
 int recoverable = 0;
@@ -250,21 +386,24 @@ void indexRecoversOnlyMatchingCompleteAccessUnits() {
     assert(write(fd, "torn", 4) == 4);
     assert(lseek(fd, 0, SEEK_SET) == 0);
     RecoveryHeader header{};
-    assert(readRecoveryHeader(fd, header) && !header.hevc && header.width == 1920);
+    assert(readRecoveryHeader(fd, header) == RecoveryRead::Ready && !header.hevc && header.width == 1920);
     assert(header.csd1.size() == sizeof(pps) && !std::memcmp(header.csd1.data(), pps, sizeof(pps)));
     RecoverySample sample{};
-    assert(readRecoverySample(fd, sample) && sample.sync && sample.ptsUs == 0);
+    assert(readRecoverySample(fd, sample) == RecoveryRead::Ready && sample.sync && sample.ptsUs == 0);
     uint8_t mp4[] = {0, 0, 0, 2, 0x06, 1, 0, 0, 0, 3, 0x65, 2, 3};
     assert(sample.size == sizeof(mp4) && toAnnexB(mp4, sample));
     assert(!std::memcmp(mp4, annex, sizeof(annex)));
-    assert(readRecoverySample(fd, sample) && !sample.sync && sample.ptsUs == 123456);
+    assert(readRecoverySample(fd, sample) == RecoveryRead::Ready && !sample.sync && sample.ptsUs == 123456);
     mp4[3] = 2;
     mp4[9] = 3;
     mp4[12] ^= 1;
     assert(!toAnnexB(mp4, sample));  // Same lengths, wrong payload.
     mp4[3] = 0xff;
     assert(!toAnnexB(mp4, sample));  // Length escapes the sample.
-    assert(!readRecoverySample(fd, sample));  // Torn tail, no invented frame.
+    assert(readRecoverySample(fd, sample) == RecoveryRead::Damaged);
+    errno = EIO;  // EOF 不能受前一次系统调用残留 errno 的影响。
+    assert(readRecoverySample(fd, sample) == RecoveryRead::End);
+    assert(readRecoverySample(-1, sample) == RecoveryRead::Error && errno == EBADF);
 
     file.discard();
     assert(file.create(storage.directory, kWallMs));
@@ -272,8 +411,136 @@ void indexRecoversOnlyMatchingCompleteAccessUnits() {
     constexpr uint8_t combined[] = {0, 0, 0, 1, 0x40, 1, 0, 0, 0, 1, 0x42, 1, 0, 0, 0, 1, 0x44, 1};
     assert(writeRecoveryHeader(hevc, true, 1280, 720, combined, sizeof(combined), nullptr, 0));
     assert(lseek(hevc, 0, SEEK_SET) == 0);
-    assert(readRecoveryHeader(hevc, header) && header.hevc && header.csd1.empty());
+    assert(readRecoveryHeader(hevc, header) == RecoveryRead::Ready && header.hevc && header.csd1.empty());
     assert(header.csd0.size() == sizeof(combined) && !std::memcmp(header.csd0.data(), combined, sizeof(combined)));
+
+    // Unrolled fingerprint must match scalar FNV-1a across all tail lengths 1..73.
+    std::vector<uint8_t> varying(73);
+    for (size_t i = 0; i < varying.size(); ++i) varying[i] = static_cast<uint8_t>(i * 37 + 13);
+    for (size_t len = 1; len <= varying.size(); ++len) {
+        uint32_t expected = 2166136261u;
+        for (size_t i = 0; i < len; ++i) expected = (expected ^ varying[i]) * 16777619u;
+        assert(index::fingerprint(varying.data(), len) == expected);
+    }
+}
+
+void journalReplayRejectsReadFailuresButSalvagesRealTails() {
+    using namespace evcam::writer;
+    using evcam::recovery::replaySamples;
+    RecordingDirectory storage;
+    SegmentFile file;
+    assert(file.create(storage.directory, kWallMs));
+    const int source = file.fd(), index = file.indexFd();
+    constexpr uint8_t frame[] = {0, 0, 0, 2, 0x65, 2};
+    constexpr uint8_t annex[] = {0, 0, 0, 1, 0x65, 2};
+    for (int i = 0; i < 2; ++i) {
+        assert(write(source, frame, sizeof(frame)) == sizeof(frame));
+        assert(writeRecoverySample(index, i * 33000, !i, annex, sizeof(annex)));
+    }
+    const evcam::mp4::Layout layout{.end = 2 * sizeof(frame)};
+    const auto accept = [&](const uint8_t* data, const RecoverySample& sample) {
+        return sample.size == sizeof(annex) && !std::memcmp(data, annex, sizeof(annex));
+    };
+
+    // 读完第一帧后丢失任一描述符，都不能把第一帧当成可发布的结果。
+    for (const bool loseIndex : {true, false}) {
+        assert(lseek(index, 0, SEEK_SET) == 0);
+        const int lost = dup(loseIndex ? index : source);
+        assert(lost >= 0);
+        unsigned written = 0;
+        const auto count = replaySamples(loseIndex ? source : lost, layout, loseIndex ? lost : index,
+            [&](const uint8_t* data, const RecoverySample& sample) {
+                ++written;
+                assert(accept(data, sample) && close(lost) == 0);
+                return true;
+            });
+        assert(written == 1 && count == 0 && errno == EBADF);
+    }
+    assert(lseek(index, 0, SEEK_SET) == 0);
+    assert(replaySamples(source, layout, index, accept) == 2);
+
+    // 文件长度已知不足与该范围内 pread 意外短读是不同的恢复边界。
+    assert(ftruncate(source, layout.end - 1) == 0);
+    assert(lseek(index, 0, SEEK_SET) == 0);
+    assert(replaySamples(source, layout, index, accept) == 0);
+    auto truncated = layout;
+    --truncated.end;
+    assert(lseek(index, 0, SEEK_SET) == 0);
+    assert(replaySamples(source, truncated, index, accept) == 1);
+    assert(ftruncate(index, kRecoverySampleRecordBytes + 3) == 0);
+    assert(lseek(index, 0, SEEK_SET) == 0);
+    assert(replaySamples(source, truncated, index, accept) == 1);
+}
+
+void truncatedMovieLimitsExtractionToWholeSamples() {
+    RecordingDirectory storage;
+    SegmentFile file;
+    assert(file.create(storage.directory, kWallMs));
+    const int fd = file.fd();
+    const auto word = [](uint32_t value) {
+        return std::string{static_cast<char>(value >> 24), static_cast<char>(value >> 16),
+                           static_cast<char>(value >> 8), static_cast<char>(value)};
+    };
+    const auto box = [&](const char* type, const std::string& data) {
+        return word(8 + data.size()) + type + data;
+    };
+    const auto stsz = box("stsz", word(0) + word(0) + word(3) + word(7) + word(8) + word(9));
+    const auto moov = box("moov", box("trak", box("mdia", box("minf", box("stbl", stsz)))));
+    const auto movie = box("ftyp", "isom" + word(0)) + moov + box("mdat", std::string(24, 'a'));
+    const auto size = static_cast<off_t>(movie.size());
+    assert(write(fd, movie.data(), size) == size);
+    assert(evcam::mp4::inspect(fd, size).readableSamples == 3);
+    assert(ftruncate(fd, size - 9) == 0);
+    const auto exact = evcam::mp4::inspect(fd, size - 9);
+    assert(!exact.complete && exact.samples == 3 && exact.readableSamples == 2);
+    assert(ftruncate(fd, size - 10) == 0);
+    assert(evcam::mp4::inspect(fd, size - 10).readableSamples == 1);
+    // 容器检查时出现在预期范围内的读取错误不能降级为残缺尾部。
+    assert(!evcam::mp4::inspect(fd, size + 8).payload);
+}
+
+void flagsMissingRotationIdrsWithoutFalsePositivesAfterCameraGaps() {
+    SegmentTimeline timeline(0, 60'000, 30);
+    assert(timeline.next(0, true).action == Action::Start);
+    // A 5-second camera outage crossing the 60s boundary must not fail on the first P-frame back.
+    const auto afterGap = timeline.next(64'000'000, false);
+    assert(afterGap.action == Action::Append && afterGap.requestSync && !afterGap.syncOverdue);
+    for (int i = 1; i < 14; ++i) {
+        assert(!timeline.next(64'000'000 + i * 200'000LL, false).syncOverdue);
+    }
+    // 15+ active non-IDR frames spanning >= 2.5s past the boundary prove IDR starvation.
+    assert(timeline.next(64'000'000 + 14 * 200'000LL, false).syncOverdue);
+    // Once a real IDR arrives, overdue state resets cleanly for the next segment.
+    const auto rotated = timeline.next(67'000'000, true);
+    assert(rotated.action == Action::Start && !rotated.syncOverdue);
+    assert(!timeline.next(68'000'000, false).syncOverdue);
+}
+
+void preDrainSampleQueuePreservesOrderAndReleasesOversizedBuffers() {
+    using evcam::writer::SampleQueue;
+    SampleQueue queue;
+    assert(queue.empty() && queue.writable());
+    assert(queue.pushFormat(0));
+    // One large IDR exceeding half a megabyte shrinks back when popped.
+    std::vector<uint8_t> bigIdr(600 << 10, 0x5a);
+    assert(queue.pushSample(bigIdr.data(), bigIdr.size(), 1000, 1));
+    // A final buffer carrying both payload and EOS fits whenever writable() was true.
+    assert(queue.writable());
+    const uint8_t tail[] = {1, 2, 3, 4};
+    assert(queue.pushSample(tail, sizeof(tail), 34333, 5));
+    assert(queue.pushEos(34333, 4));
+    assert(queue.size() == 4 && queue.bufferedBytes() == bigIdr.size() + sizeof(tail));
+
+    assert(queue.front().kind == SampleQueue::Kind::Format && queue.front().formatIndex == 0);
+    queue.pop();
+    assert(queue.front().kind == SampleQueue::Kind::Sample && queue.front().ptsUs == 1000);
+    assert(queue.front().payload.size() == bigIdr.size() && queue.front().payload[0] == 0x5a);
+    queue.pop();
+    assert(queue.front().kind == SampleQueue::Kind::Sample && queue.front().ptsUs == 34333);
+    queue.pop();
+    assert(queue.front().kind == SampleQueue::Kind::Eos && queue.bufferedBytes() == 0);
+    queue.pop();
+    assert(queue.empty() && queue.writable());
 }
 
 }  // namespace
@@ -283,9 +550,17 @@ int main() {
     presentationSurvivesMuxRoundingWithoutShiftingLaterFrames();
     durationChangesFromTheOpeningSync();
     budgetsActualRateWithoutExtrapolatingOneKeyframe();
+    firstFailureBelongsToOneRecording();
     preservesPriorAndConcurrentRecordings();
+    unsupportedLinksUseExclusiveRenameForRecordingAndRecovery();
+    sourceChangedDuringFallbackRollsBackOnlyOurReservation();
+    repairedRecordingKeepsProtectionOnUnsupportedStorage();
     collisionSkipsProtectedAndUnfinishedFiles();
     lateOrphanMarkerCannotBeInherited();
     failedStageRemainsRecoverableButNeverLive();
     indexRecoversOnlyMatchingCompleteAccessUnits();
+    journalReplayRejectsReadFailuresButSalvagesRealTails();
+    truncatedMovieLimitsExtractionToWholeSamples();
+    flagsMissingRotationIdrsWithoutFalsePositivesAfterCameraGaps();
+    preDrainSampleQueuePreservesOrderAndReleasesOversizedBuffers();
 }

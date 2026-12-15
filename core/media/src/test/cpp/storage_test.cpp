@@ -2,6 +2,7 @@
 #include "playback/playback_files.h"
 #include "playback/storage.h"
 #include "playback/staging.h"
+#include "recording/segment_space.h"
 
 #include <algorithm>
 #include <cassert>
@@ -143,6 +144,9 @@ void testCleanup(const fs::path& root, const fs::path& recordings) {
     // Counting the locked video toward the budget would destroy the rest in vain.
     assert(cleanupStorage(recordings, initial.available + 9 * megabyte, protectedFile).count == 0);
     assert(fs::exists(oldest) && fs::exists(newer) && fs::exists(later));
+    // A mux-side recheck on a stale plan cannot walk or reclaim the library.
+    assert(!evcam::writer::checkSpace(recordings, initial.available + megabyte, false, protectedFile));
+    assert(fs::exists(oldest) && fs::exists(thumb));
     // Freeing the first eligible video satisfies the actual filesystem reserve.
     const auto first = cleanupStorage(recordings, initial.available + megabyte, protectedFile);
     assert(first.count == 1 && first.bytes == 4 * megabyte + 5);
@@ -182,6 +186,13 @@ std::string box(const std::string& type, const std::string& payload) {
     return word(8 + payload.size()) + type + payload;
 }
 
+std::string completeMovie() {
+    const auto ftyp = box("ftyp", "isom" + word(0));
+    const auto sizes = box("stsz", word(0) + word(0) + word(2) + word(7) + word(8));
+    const auto movie = box("moov", box("trak", box("mdia", box("minf", box("stbl", sizes)))));
+    return ftyp + movie + box("mdat", "123456712345678");
+}
+
 void testContainer(const fs::path& scratch) {
     const auto path = scratch / "container";
     const auto inspect = [&](const std::string& bytes) {
@@ -194,10 +205,21 @@ void testContainer(const fs::path& scratch) {
     };
     const auto ftyp = box("ftyp", "isom" + word(0));
     const auto sizes = box("stsz", word(0) + word(0) + word(2) + word(7) + word(8));
-    const auto movie = box("moov", box("trak", box("mdia", box("minf", box("stbl", sizes)))));
-    const auto bytes = ftyp + movie + box("mdat", "123456712345678");
+    const auto bytes = completeMovie();
     const auto good = inspect(bytes);
-    assert(good.complete && good.samples == 2 && good.end - good.payload == 15);
+    assert(good.complete && good.startsWithSync && good.samples == 2 && good.end - good.payload == 15);
+    const auto syncFirst = box("stss", word(0) + word(1) + word(1));
+    const auto withStss = ftyp + box("moov", box("trak", box("mdia", box("minf", box("stbl", sizes + syncFirst))))) +
+                          box("mdat", "123456712345678");
+    assert(inspect(withStss).complete && inspect(withStss).startsWithSync);
+    const auto syncSecond = box("stss", word(0) + word(1) + word(2));
+    const auto missingOpeningSync = ftyp + box("moov", box("trak", box("mdia", box("minf", box("stbl", sizes + syncSecond))))) +
+                                    box("mdat", "123456712345678");
+    assert(!inspect(missingOpeningSync).complete && !inspect(missingOpeningSync).startsWithSync);
+    const auto twoTracks = ftyp + box("moov", box("trak", box("mdia", box("minf", box("stbl", sizes)))) +
+                                      box("trak", box("mdia", box("minf", box("stbl", sizes))))) +
+                           box("mdat", "123456712345678");
+    assert(!inspect(twoTracks).complete);
     const auto shortRead = inspect(bytes.substr(0, bytes.size() - 3));
     assert(!shortRead.complete && shortRead.samples == 2 && shortRead.end - shortRead.payload == 12);
     const auto interrupted = inspect(ftyp + box("free", "reserved") + word(1) + "mdat" + word(0) + word(0) + "data");
@@ -232,19 +254,14 @@ void testStaging(const fs::path& scratch) {
     fs::create_directories(alias);
     fs::create_directory_symlink(recordings, alias / "recordings");
     const std::vector<std::string> dirs{root, recordings, alias / "recordings"};
-    {
-        std::lock_guard guard(evcam::stagingMutex());
-        evcam::activateStaging(target);
-    }
+    assert(evcam::activateStaging(target));
+    assert(!evcam::activateStaging(target));
     assert(!lockPlaybackVideo(dirs, target, true));
     const auto marker = target.string() + ".lock";
     assert(!fs::exists(marker));
     put(marker, "");  // A prior installation protected this unfinished clip.
     evcam::visitStaging(dirs, [](const auto&) { assert(false); });
-    {
-        std::lock_guard guard(evcam::stagingMutex());
-        evcam::retireStaging(target);
-    }
+    evcam::retireStaging(target);
     evcam::visitStaging(dirs, [](const evcam::StagedVideo& file) {
         assert(file.name == "20260228_235900.mp4");
         // A collision created after validation must survive unchanged.
@@ -272,6 +289,117 @@ void testStaging(const fs::path& scratch) {
     assert(fs::file_size(unrelated) == 5 && fs::is_symlink(recordings / "20260228_120002.mp4.recording"));
 }
 
+void testPublicationProbe(const fs::path& scratch) {
+    const auto dir = scratch / "recordings";
+    const auto alias = scratch / "alias";
+    fs::create_directories(dir);
+    fs::create_directory_symlink(dir, alias);
+    const auto unrelated = dir / ".evcam-other.tmp";
+    put(unrelated, "unrelated");
+    assert(evcam::writer::probePublication(dir.c_str()));
+    assert(!evcam::writer::probePublication(alias.c_str()));
+    assert(!evcam::writer::probePublication((scratch / "missing").c_str()) && errno == ENOENT);
+    assert(fs::file_size(unrelated) == 9 && fs::remove(unrelated));
+    assert(fs::is_empty(dir));
+}
+
+void testInterruptedReservation(const fs::path& scratch) {
+    const auto recordings = scratch / "EVCam_Video" / "recordings";
+    fs::create_directories(recordings);
+    const std::vector<std::string> dirs{recordings};
+    const auto stem = (recordings / "20260228_231500").string();
+    const auto target = stem + "_999.mp4";
+    const auto stage = target + ".recording";
+    const auto index = stage + ".idx";
+    const auto bytes = completeMovie();
+    put(target, "");
+    put(stage, bytes);
+    put(index, "index");
+    put(stem + "_001.mp4", "finished");
+    put(stem + "_002.mp4.lock", "");
+    put(stem + "_003.mp4.recording", "");
+    put(stem + "_004.mp4.recording.idx", "journal");
+    put(stem + "_005.jpg", "thumbnail");
+    const auto active = stem + "_006.mp4";
+    assert(evcam::activateStaging(active));
+    put(stem + "_007.mp4", "");
+    fs::create_symlink(target, stem + "_008.mp4");
+    const auto recovered = stem + "_009.mp4";
+
+    // 在写录像即使已产生空占位，也不能被恢复线程抢走。
+    assert(evcam::activateStaging(target));
+    evcam::visitStaging(dirs, [](const auto&) { assert(false); });
+    evcam::retireStaging(target);
+    evcam::visitStaging(dirs, [](const evcam::StagedVideo& file) {
+        assert(file.name == "20260228_231500_999.mp4");
+        assert(evcam::mp4::inspect(file.source, file.original.st_size).complete);
+        assert(file.publish(file.source));
+        assert(file.name == "20260228_231500_999.mp4");
+    });
+    evcam::retireStaging(active);
+    assert(!fs::exists(stage) && fs::file_size(index) == 5 && fs::file_size(target) == 0);
+    assert(fs::file_size(stem + "_001.mp4") == 8 && fs::file_size(stem + "_002.mp4.lock") == 0);
+    assert(fs::file_size(stem + "_003.mp4.recording") == 0 && fs::file_size(stem + "_004.mp4.recording.idx") == 7);
+    assert(fs::file_size(stem + "_005.jpg") == 9 && !fs::exists(active));
+    assert(fs::file_size(stem + "_007.mp4") == 0 && fs::is_symlink(stem + "_008.mp4"));
+    const std::vector<std::string> selected{target, recovered};
+    const auto files = scanPlayback(dirs, false, &selected);
+    assert(files.size() == 1 && files.front().path == recovered && !files.front().locked);
+    assert(fs::file_size(recovered) == bytes.size() && deletePlaybackVideo(dirs, recovered));
+    assert(!deletePlaybackVideo(dirs, target) && !lockPlaybackVideo(dirs, target, true));
+}
+
+void testLockedReservation(const fs::path& scratch) {
+    const auto recordings = scratch / "EVCam_Video" / "recordings";
+    fs::create_directories(recordings);
+    const std::vector<std::string> dirs{recordings};
+    const auto stem = (recordings / "20260228_234500").string();
+    const auto target = stem + ".mp4";
+    const auto stage = target + ".recording";
+    const auto marker = target + ".lock";
+    const auto recovered = stem + "_001.mp4";
+    put(target, "");
+    put(stage, "unfinished");
+    put(marker, "");
+
+    // 链接不能被当作发布中断的空占位。
+    fs::create_hard_link(target, scratch / "linked");
+    fs::create_symlink(target, stem + "_002.mp4");
+    put(stem + "_002.mp4.recording", "other");
+    evcam::visitStaging(dirs, [](const auto&) { assert(false); });
+    fs::remove(scratch / "linked");
+
+    // 验证期间原目标变成成片时，既不发布，也不遗留后缀锁。
+    evcam::visitStaging(dirs, [](const evcam::StagedVideo& file) {
+        const int fd = openat(file.directory, file.name.c_str(), O_WRONLY);
+        assert(fd >= 0 && write(fd, "new", 3) == 3);
+        close(fd);
+        assert(!file.publish(file.source));
+    });
+    assert(fs::file_size(target) == 3 && fs::file_size(stage) == 10 && fs::exists(marker));
+    assert(!fs::exists(recovered) && !fs::exists(recovered + ".lock"));
+    put(target, "");
+
+    // 重封装成功后，锁定状态跟随新成片；原名仍可用于索引清理。
+    const auto repair = target + ".repair";
+    const auto bytes = completeMovie();
+    put(repair, bytes);
+    evcam::visitStaging(dirs, [](const evcam::StagedVideo& file) {
+        const auto path = file.name + ".repair";
+        const int output = openat(file.directory, path.c_str(), O_RDWR);
+        assert(output >= 0 && file.publish(output, path.c_str()));
+        close(output);
+        assert(file.name == "20260228_234500.mp4");
+    });
+    assert(!fs::exists(repair) && !fs::exists(stage) && fs::file_size(recovered) == bytes.size());
+    const auto files = scanPlayback(dirs, false);
+    assert(files.size() == 1 && files.front().path == recovered && files.front().locked);
+    assert(!deletePlaybackVideo(dirs, recovered));
+    assert(lockPlaybackVideo(dirs, recovered, false) && deletePlaybackVideo(dirs, recovered));
+    assert(fs::file_size(target) == 0 && fs::file_size(marker) == 0);
+    assert(fs::is_symlink(stem + "_002.mp4") && fs::file_size(stem + "_002.mp4.recording") == 5);
+}
+
 }  // namespace
 
 int main() {
@@ -285,5 +413,8 @@ int main() {
     testCleanup(root, recordings);
     testContainer(temp);
     testStaging(fs::path(temp) / "recovery");
+    testPublicationProbe(fs::path(temp) / "probe");
+    testInterruptedReservation(fs::path(temp) / "reservation");
+    testLockedReservation(fs::path(temp) / "locked-reservation");
     fs::remove_all(temp);
 }

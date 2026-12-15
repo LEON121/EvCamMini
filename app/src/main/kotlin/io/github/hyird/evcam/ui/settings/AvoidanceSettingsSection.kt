@@ -7,10 +7,7 @@ import android.widget.CheckBox
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import io.github.hyird.evcam.domain.settings.AvoidanceBehaviors
-import io.github.hyird.evcam.domain.settings.SettingsCategory
-import io.github.hyird.evcam.platform.log.AppLog
 import io.github.hyird.evcam.platform.settings.AvoidanceSettings
-import io.github.hyird.evcam.service.CameraServiceCommands
 
 class AvoidanceSettingsSection(
     private val activity: SettingsActivity,
@@ -38,8 +35,6 @@ class AvoidanceSettingsSection(
                 isChecked = AvoidanceSettings.isTargetEnabled(activity, target)
                 setOnCheckedChangeListener { _, enabled ->
                     AvoidanceSettings.setTargetEnabled(activity, target, enabled)
-                    CameraServiceCommands.notifySettingsChanged(activity, SettingsCategory.AVOIDANCE)
-                    AppLog.i("SettingsActivity", "avoidance target changed ${target.value}=$enabled")
                 }
             }), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 rightMargin = cards.dp(20)
@@ -88,8 +83,6 @@ class AvoidanceSettingsSection(
         })
         val switch = cards.settingSwitch(AvoidanceSettings.isBehaviorEnabled(activity, behavior)) { enabled ->
             AvoidanceSettings.setBehaviorEnabled(activity, behavior, enabled)
-            CameraServiceCommands.notifySettingsChanged(activity, SettingsCategory.AVOIDANCE)
-            AppLog.i("SettingsActivity", "avoidance behavior changed $label=$enabled mask=${AvoidanceSettings.behaviorMask(activity)}")
         }
         option.addView(switch)
         return option

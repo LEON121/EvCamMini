@@ -3,7 +3,6 @@ package io.github.hyird.evcam.media
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.SurfaceTexture
 import android.media.ImageReader
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -14,13 +13,19 @@ import android.os.SystemClock
 import android.view.Surface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.hyird.evcam.domain.settings.RecordingCodec
 import io.github.hyird.evcam.media.jni.GlesNative
 import io.github.hyird.evcam.media.jni.NativeMetricsSnapshot
 import io.github.hyird.evcam.media.jni.NativePlayback
 import io.github.hyird.evcam.media.playback.PlaybackCacheMaintainer
 import io.github.hyird.evcam.media.playback.PlaybackImages
+import io.github.hyird.evcam.media.recording.EncodingProfile
+import io.github.hyird.evcam.media.recording.EncodingProfiles
+import io.github.hyird.evcam.media.recording.RecordingStage
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -29,10 +34,39 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
-/** Exercise the real SurfaceTexture → EGL → AVC → MP4 path without requiring a four-camera HAL. */
+/** Exercise the real AImageReader/AHardwareBuffer → EGLImage → MediaCodec → MP4 path without a four-camera HAL. */
 @RunWith(AndroidJUnit4::class)
 class RecordingSurfaceTest {
+    private companion object { const val GOP_FRAMES = 30 }
+
     @Test fun changingInputKeepsPreviewLiveAndCaptureIntervalsIntact() {
+        recordAndVerify(null)
+    }
+
+    @Test fun parallelAvcPreservesSyncAndTimeAcrossBothLaneReuses() {
+        recordAndVerify(dualProfile(RecordingCodec.AVC))
+    }
+
+    @Test fun parallelHevcPreservesSyncAndTimeAcrossBothLaneReuses() {
+        recordAndVerify(dualProfile(RecordingCodec.HEVC))
+    }
+
+    @Test fun parallelHevcKeepsThirtyFrameGroupsAtRateHint27() {
+        recordAndVerify(dualProfile(RecordingCodec.HEVC, 27))
+    }
+
+    @Test fun parallelAvcKeepsThirtyFrameGroupsAtRateHint29() {
+        recordAndVerify(dualProfile(RecordingCodec.AVC, 29))
+    }
+
+    private fun dualProfile(codec: RecordingCodec, rateHint: Int = 30): EncodingProfile {
+        val profile = EncodingProfiles(320, 240, rateHint, codec).discover()
+            .firstOrNull { it.dual && it.rateHint == rateHint }
+        assumeTrue("No dual hardware candidate for $codec at 320×240 and $rateHint fps", profile != null)
+        return requireNotNull(profile)
+    }
+
+    private fun recordAndVerify(profile: EncodingProfile?) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val root = Files.createTempDirectory(context.cacheDir.toPath(), "capture-").toFile()
         val output = File(root, "EVCam_Video/recordings").apply { check(mkdirs()) }
@@ -47,12 +81,10 @@ class RecordingSurfaceTest {
                     pixels[offset + 2].toInt() and 255))
             }
         }, Handler(Looper.getMainLooper()))
-        val inputs = mutableListOf<SurfaceTexture>()
         val surfaces = mutableListOf<Surface>()
         val handle = GlesNative.create()
         try {
             check(handle != 0L) { GlesNative.getLastError() }
-            val frameHandler = Handler(GlesNative.frameLooper(handle))
             val metrics = NativeMetricsSnapshot()
             fun send(slot: Int, color: Int) {
                 val surface = surfaces[slot]
@@ -60,19 +92,25 @@ class RecordingSurfaceTest {
                 canvas.drawColor(color)
                 surface.unlockCanvasAndPost(canvas)
             }
+            var lastPixel: Int? = null
             fun expectPreview(color: Int) {
-                val pixel = colors.poll(3, TimeUnit.SECONDS)
+                // Expiring the three static cameras can redraw the unchanged
+                // top-left tile while a longer sequence is being recorded.
+                val deadline = SystemClock.elapsedRealtime() + 3_000
+                var pixel: Int?
+                do {
+                    pixel = colors.poll(deadline - SystemClock.elapsedRealtime(), TimeUnit.MILLISECONDS)
+                } while (pixel != null && pixel == lastPixel)
                 assertEquals(GlesNative.getLastError(), color, pixel)
+                lastPixel = pixel
             }
             // Prime all slots before attaching a consumer, then vary only the top-left camera.
             val initial = intArrayOf(Color.BLUE, Color.GREEN, Color.BLUE, Color.YELLOW)
             for (i in initial.indices) {
-                val input = SurfaceTexture(GlesNative.createTexture(handle, i))
-                inputs += input
-                input.setDefaultBufferSize(160, 120)
-                check(GlesNative.bindInput(handle, i, input)) { GlesNative.getLastError() }
-                input.setOnFrameAvailableListener({ GlesNative.signalFrame(handle, i) }, frameHandler)
-                surfaces += Surface(input)
+                val surface = checkNotNull(GlesNative.createInputSurface(handle, i, 160, 120)) {
+                    GlesNative.getLastError()
+                }
+                surfaces += surface
                 send(i, initial[i])
             }
             val primingDeadline = SystemClock.elapsedRealtime() + 3_000
@@ -86,45 +124,54 @@ class RecordingSurfaceTest {
             }
             check(GlesNative.setComposite(handle, preview.surface)) { GlesNative.getLastError() }
             expectPreview(Color.BLUE)
-            check(GlesNative.startRecording(handle, output.absolutePath, 320, 240, 2_000_000, 60,
-                60_000, 1_704_067_200_000L, 0, "", false, PlaybackCacheMaintainer.SegmentListener(context))) {
-                GlesNative.getLastError()
-            }
+            val started = GlesNative.startRecording(handle, output.absolutePath, 320, 240,
+                profile?.bitrate ?: 2_000_000, profile?.rateHint ?: 60, 60_000, 1_704_067_200_000L, 0,
+                profile?.codecName.orEmpty(), profile?.hevc ?: false, PlaybackCacheMaintainer.SegmentListener(context),
+                dual = profile != null)
+            // Reported instance counts do not guarantee sufficient resources at runtime.
+            if (profile != null) assumeTrue(GlesNative.getLastError(), started)
+            check(started) { GlesNative.getLastError() }
             val captures = mutableListOf<Long>()
-            for ((index, gap) in listOf(0L, 17L, 80L, 31L, 125L).withIndex()) {
+            val gaps = listOf(0L, 17L, 80L, 31L, 125L)
+            // A → B → A → B, then stop with the last group incomplete.
+            val intervals = if (profile == null) gaps else
+                gaps + List(3 * GOP_FRAMES + 3 - gaps.size) { 30L + (it % 4) * 7L }
+            for ((index, gap) in intervals.withIndex()) {
                 // The device may run late. Compare to the actual latched timestamps, not these delays.
                 SystemClock.sleep(gap)
                 val color = if (index % 2 == 0) Color.RED else Color.GREEN
                 send(0, color)
                 expectPreview(color)
-                captures += inputs.first().timestamp
+                captures += GlesNative.inputTimestamp(handle, 0)
                 // Don't overwrite a pending image: this case tests timestamp fidelity, not saturation.
                 val deadline = SystemClock.elapsedRealtime() + 2_000
                 while (true) {
                     metrics.read(handle)
                     if (metrics.recording().renderedFrames == captures.size.toLong()) break
                     check(metrics.active && SystemClock.elapsedRealtime() < deadline) {
-                        "${metrics.recording()}: ${GlesNative.getLastError()}"
+                        "${metrics.recording()}: ${GlesNative.recordingError(handle)}"
                     }
                     SystemClock.sleep(2)
                 }
             }
-            check(GlesNative.stopRecording(handle, 2_000)) { GlesNative.getLastError() }
-            send(0, Color.BLUE)
-            expectPreview(Color.BLUE)
+            val result = runBlocking {
+                GlesNative.stopRecording(handle, 2_000) {
+                    send(0, Color.BLUE)
+                    expectPreview(Color.BLUE)
+                }
+            }
+            assertEquals(RecordingStage.NONE, result)
             val entry = NativePlayback.scan(arrayOf(output.absolutePath), photos = false).single()
             val file = File(entry.path)
-            verifySamples(file, captures)
+            verifySamples(file, captures, profile)
             verifyMosaic(file)
             assertTrue(PlaybackImages.generateThumbnail(file))
             val thumbnail = BitmapFactory.decodeFile(File(output, "${entry.key}.jpg").absolutePath)
             assertTrue(thumbnail.width > 0 && thumbnail.height > 0)
             thumbnail.recycle()
         } finally {
-            inputs.forEach { it.setOnFrameAvailableListener(null) }
-            if (handle != 0L) GlesNative.release(handle)
             surfaces.forEach(Surface::release)
-            inputs.forEach(SurfaceTexture::release)
+            if (handle != 0L) GlesNative.release(handle)
             preview.close()
             root.deleteRecursively()
         }
@@ -155,18 +202,35 @@ class RecordingSurfaceTest {
         }
     }
 
-    private fun verifySamples(file: File, captures: List<Long>) {
+    private fun verifySamples(file: File, captures: List<Long>, profile: EncodingProfile?) {
         val extractor = MediaExtractor()
         try {
             extractor.setDataSource(file.absolutePath)
-            assertEquals("video/avc", extractor.getTrackFormat(0).getString(MediaFormat.KEY_MIME))
+            val mime = if (profile?.hevc == true) "video/hevc" else "video/avc"
+            assertEquals(mime, extractor.getTrackFormat(0).getString(MediaFormat.KEY_MIME))
             extractor.selectTrack(0)
-            assertTrue(extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0)
-            for (stamp in captures) {
+            var lastUs = -1L
+            var lastDurationUs = 0L
+            for ((index, stamp) in captures.withIndex()) {
+                val sync = extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0
+                if (profile != null) {
+                    assertEquals("sync at sample ${index + 1}", index % GOP_FRAMES == 0, sync)
+                } else if (index == 0) {
+                    assertTrue("missing initial sync", sync)
+                }
                 val expectedUs = (stamp - captures.first()) / 1000
-                // MP4 rounds to the track's time scale.
-                assertTrue("expected $expectedUs us, got ${extractor.sampleTime}",
-                    abs(expectedUs - extractor.sampleTime) <= 25)
+                val actualUs = extractor.sampleTime
+                assertTrue("missing or reordered sample $index", actualUs > lastUs)
+                val durationUs = actualUs - lastUs
+                // MPEG4Writer can coalesce adjacent durations by <100 us.
+                // Only allow that adjustment when the stored durations agree
+                // within a tick of the 90 kHz track clock.
+                val coalesced = index >= 2 && abs(durationUs - lastDurationUs) <= 12
+                val toleranceUs = if (coalesced) 100 + 25 else 25
+                assertTrue("sample $index expected $expectedUs us, got $actualUs",
+                    abs(expectedUs - actualUs) <= toleranceUs)
+                lastDurationUs = durationUs
+                lastUs = actualUs
                 extractor.advance()
             }
             assertEquals(-1L, extractor.sampleTime)

@@ -18,7 +18,6 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.github.hyird.evcam.R
 import io.github.hyird.evcam.permissions.AdbPermissionHelper
 import io.github.hyird.evcam.update.AppRelease
-import io.github.hyird.evcam.update.ReleaseVersion
 import io.github.hyird.evcam.update.VersionUpdateManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -55,7 +54,7 @@ internal class AppUpdateSettingsCoordinator(
             }
             val message = buildString {
                 append("当前版本：v${versionName()}\n")
-                append("最新版本：v${release.version.name}\n")
+                append("最新版本：v${release.versionName}\n")
                 if (release.notes.isNotBlank()) append("\n更新说明：\n${release.notes}")
                 append("\n\n是否下载更新？")
             }
@@ -77,7 +76,7 @@ internal class AppUpdateSettingsCoordinator(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(8), dp(24), dp(4))
             addView(TextView(activity).apply {
-                text = "正在下载 EVCam v${release.version.name}…"
+                text = "正在下载 EVCam v${release.versionName}…"
                 textSize = SettingsCardFactory.TEXT_SIZE_BODY
                 setTextColor(ContextCompat.getColor(activity, R.color.settings_title_primary))
             })
@@ -94,19 +93,19 @@ internal class AppUpdateSettingsCoordinator(
 
         updateManager.downloadApk(release, onProgress = { progressBar.progress = it }) { apk ->
             dialog?.dismiss()
-            if (!activity.isFinishing) showInstallDialog(apk, release.version)
+            if (!activity.isFinishing) showInstallDialog(apk, release)
         }
     }
 
-    private fun showInstallDialog(apk: File, version: ReleaseVersion) {
+    private fun showInstallDialog(apk: File, release: AppRelease) {
         dialog = MaterialAlertDialogBuilder(activity, R.style.Theme_Cam_MaterialAlertDialog)
             .setTitle("下载完成")
-            .setMessage("EVCam v${version.name} 已下载完成。\n\n文件位置：${apk.absolutePath}\n\n请选择安装方式：")
+            .setMessage("EVCam v${release.versionName} 已下载完成。\n\n文件位置：${apk.absolutePath}\n\n请选择安装方式：")
             .setPositiveButton("ADB 安装") { _, _ ->
-                updateManager.installIfValid(apk, version, ::installByAdb)
+                updateManager.installIfValid(apk, release, ::installByAdb)
             }
             .setNeutralButton("手动安装") { _, _ ->
-                updateManager.installIfValid(apk, version, ::installManually)
+                updateManager.installIfValid(apk, release, ::installManually)
             }
             .setNegativeButton("关闭", null)
             .show()

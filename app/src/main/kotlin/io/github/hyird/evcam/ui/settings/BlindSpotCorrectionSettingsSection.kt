@@ -5,14 +5,10 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Toast
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import io.github.hyird.evcam.R
 import io.github.hyird.evcam.domain.settings.BlindSpotCorrection
-import io.github.hyird.evcam.domain.settings.SettingsCategory
 import io.github.hyird.evcam.platform.settings.BlindSpotSettings
 import io.github.hyird.evcam.service.CameraServiceCommands
 import java.util.Locale
@@ -79,7 +75,6 @@ internal class BlindSpotCorrectionSettingsSection(
                     BlindSpotSettings.WINDOW_MODE_SYSTEM_SMALL_WINDOW
                 }
                 BlindSpotSettings.setWindowMode(activity, mode)
-                CameraServiceCommands.notifySettingsChanged(activity, SettingsCategory.BLIND_SPOT)
                 Toast.makeText(activity, "补盲窗口已切换为${labels[position]}", Toast.LENGTH_SHORT).show()
             },
             widthDp = 240,
@@ -98,7 +93,6 @@ internal class BlindSpotCorrectionSettingsSection(
         val enableSwitch = cards.settingSwitch(BlindSpotSettings.isCorrectionEnabled(activity)) { enabled ->
             BlindSpotSettings.setCorrectionEnabled(activity, enabled)
             paramsContainer.visibility = if (enabled) View.VISIBLE else View.GONE
-            CameraServiceCommands.notifySettingsChanged(activity, SettingsCategory.BLIND_SPOT)
         }
         enableRow.addView(enableSwitch)
         return enableRow
@@ -106,7 +100,6 @@ internal class BlindSpotCorrectionSettingsSection(
 
     private fun resetButton(onReset: () -> Unit): View = cards.actionButton("恢复默认参数", {
         BlindSpotSettings.resetAllCorrections(activity)
-        CameraServiceCommands.notifySettingsChanged(activity, SettingsCategory.BLIND_SPOT)
         Toast.makeText(activity, "补盲矫正参数已恢复默认", Toast.LENGTH_SHORT).show()
         onReset()
     }, minWidthDp = 180, minHeightDp = 52).apply {
@@ -139,7 +132,6 @@ internal class BlindSpotCorrectionSettingsSection(
             if (next == current) return
             current = next
             BlindSpotSettings.setCorrection(activity, side, next)
-            CameraServiceCommands.notifySettingsChanged(activity, SettingsCategory.BLIND_SPOT)
         }
         container.addView(sliderRow(
             "缩放X",
@@ -214,26 +206,20 @@ internal class BlindSpotCorrectionSettingsSection(
             })
         })
         valueText.setOnClickListener {
-            val input = EditText(activity).apply {
-                inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
-                setSingleLine(true)
-                setText(currentValue)
-                selectAll()
+            activity.showInputDialog(
+                title = label,
+                value = currentValue,
+                inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED,
+            ) { text ->
+                val value = text.toFloatOrNull()?.takeIf { it.isFinite() }
+                    ?: return@showInputDialog "请输入有效数字"
+                currentValue = formatParam(value.coerceIn(min, rangeMax))
+                val formatted = currentValue.toFloat()
+                seekBar.progress = (((formatted - min) / (rangeMax - min)) * 1000).toInt().coerceIn(0, 1000)
+                valueText.text = "$label  $currentValue"
+                onChanged(formatted)
+                null
             }
-            MaterialAlertDialogBuilder(activity, R.style.Theme_Cam_MaterialAlertDialog)
-                .setTitle(label)
-                .setView(cards.dialogInputContainer(input))
-                .setPositiveButton("确定") { _, _ ->
-                    val v = input.text.toString().toFloatOrNull() ?: return@setPositiveButton
-                    val clamped = v.coerceIn(min, rangeMax)
-                    currentValue = formatParam(clamped)
-                    val formatted = currentValue.toFloat()
-                    seekBar.progress = (((formatted - min) / (rangeMax - min)) * 1000).toInt().coerceIn(0, 1000)
-                    valueText.text = "$label  $currentValue"
-                    onChanged(formatted)
-                }
-                .setNegativeButton("取消", null)
-                .show()
         }
         row.addView(valueText, LinearLayout.LayoutParams(dp(156), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             rightMargin = dp(12)

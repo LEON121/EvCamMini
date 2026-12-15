@@ -7,13 +7,9 @@ import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Toast
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import io.github.hyird.evcam.R
-import io.github.hyird.evcam.domain.settings.SettingsCategory
 import io.github.hyird.evcam.platform.settings.BlindSpotSettings
 import io.github.hyird.evcam.service.CameraServiceCommands
 
@@ -59,7 +55,6 @@ internal class BlindSpotSecondaryDisplaySettingsSection(
                 rebuildParams(paramsContainer)
             }
             paramsContainer.visibility = if (enabled) View.VISIBLE else View.GONE
-            notifyChanged()
         }
         row.addView(switch)
         return row
@@ -114,7 +109,6 @@ internal class BlindSpotSecondaryDisplaySettingsSection(
                 selectedIndex = if (selectedIndex < 0) labels.lastIndex else selectedIndex,
                 onSelected = { position ->
                     BlindSpotSettings.setSecondaryDisplayId(activity, displays[position].id)
-                    notifyChanged()
                     rebuildParams(container)
                 },
                 widthDp = 280,
@@ -145,7 +139,6 @@ internal class BlindSpotSecondaryDisplaySettingsSection(
             selectedIndex = selected,
             onSelected = { position ->
                 BlindSpotSettings.setSecondaryDisplayRotation(activity, values[position])
-                notifyChanged()
             },
             widthDp = 160,
         )
@@ -179,24 +172,18 @@ internal class BlindSpotSecondaryDisplaySettingsSection(
             })
         })
         valueLabel.setOnClickListener {
-            val input = EditText(activity).apply {
-                inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
-                setSingleLine(true)
-                setText((seekBar.progress + min).toString())
-                selectAll()
+            activity.showInputDialog(
+                title = label,
+                value = (seekBar.progress + min).toString(),
+                inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED,
+            ) { text ->
+                val value = text.toIntOrNull() ?: return@showInputDialog "请输入整数"
+                val clamped = value.coerceIn(min, clampedMax)
+                seekBar.progress = clamped - min
+                valueLabel.text = "$label  $clamped"
+                onChanged(clamped)
+                null
             }
-            MaterialAlertDialogBuilder(activity, R.style.Theme_Cam_MaterialAlertDialog)
-                .setTitle(label)
-                .setView(cards.dialogInputContainer(input))
-                .setPositiveButton("确定") { _, _ ->
-                    val v = input.text.toString().toIntOrNull() ?: return@setPositiveButton
-                    val clamped = v.coerceIn(min, clampedMax)
-                    seekBar.progress = clamped - min
-                    valueLabel.text = "$label  $clamped"
-                    onChanged(clamped)
-                }
-                .setNegativeButton("取消", null)
-                .show()
         }
         row.addView(valueLabel, LinearLayout.LayoutParams(dp(156), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             marginEnd = dp(12)
@@ -213,7 +200,6 @@ internal class BlindSpotSecondaryDisplaySettingsSection(
         )
         val switch = cards.settingSwitch(BlindSpotSettings.isSecondaryDisplayBorderEnabled(activity)) { enabled ->
             BlindSpotSettings.setSecondaryDisplayBorderEnabled(activity, enabled)
-            notifyChanged()
         }
         row.addView(switch)
         return row
@@ -263,11 +249,6 @@ internal class BlindSpotSecondaryDisplaySettingsSection(
         height: Int = BlindSpotSettings.secondaryDisplayHeight(activity),
     ) {
         BlindSpotSettings.setSecondaryDisplayBounds(activity, x, y, width, height)
-        notifyChanged()
-    }
-
-    private fun notifyChanged() {
-        CameraServiceCommands.notifySettingsChanged(activity, SettingsCategory.BLIND_SPOT)
     }
 
     private fun dp(value: Int): Int = cards.dp(value)

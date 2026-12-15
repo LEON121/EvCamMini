@@ -2,7 +2,6 @@ package io.github.hyird.evcam.ui.settings
 
 import io.github.hyird.evcam.domain.camera.CAMERA_SLOT_COUNT
 import io.github.hyird.evcam.domain.settings.FisheyeParams
-import io.github.hyird.evcam.domain.settings.SettingsCategory
 import io.github.hyird.evcam.platform.settings.FisheyeSettings
 import io.github.hyird.evcam.service.CameraServiceCommands
 
@@ -18,12 +17,10 @@ internal class FisheyeSettingsController(
 
     fun setPreviewEnabled(enabled: Boolean) {
         FisheyeSettings.setEnabled(activity, enabled)
-        refreshFisheye()
     }
 
     fun setBlindSpotEnabled(enabled: Boolean) {
         FisheyeSettings.setBlindSpotEnabled(activity, enabled)
-        refreshFisheye()
     }
 
     fun previewParams(index: Int): FisheyeParams = FisheyeSettings.paramsForIndex(activity, index)
@@ -32,32 +29,26 @@ internal class FisheyeSettingsController(
 
     fun savePreviewParams(index: Int, params: FisheyeParams) {
         FisheyeSettings.setParams(activity, index, params)
-        refreshFisheye()
     }
 
     fun saveBlindSpotParams(index: Int, params: FisheyeParams) {
         FisheyeSettings.setBlindSpotParams(activity, index, params)
-        refreshFisheye()
     }
 
     fun resetPreviewParams() {
         FisheyeSettings.resetAllParams(activity)
-        refreshFisheye()
     }
 
     fun importPreviewAvm960Params() {
         FisheyeSettings.applyAvm960Params(activity)
-        refreshFisheye()
     }
 
     fun resetBlindSpotParams() {
         FisheyeSettings.resetBlindSpotParams(activity)
-        refreshFisheye()
     }
 
     fun importBlindSpotAvm960Params() {
         FisheyeSettings.applyBlindSpotAvm960Params(activity)
-        refreshFisheye()
     }
 
     fun showPreview(index: Int) {
@@ -70,17 +61,19 @@ internal class FisheyeSettingsController(
 
     fun previewSubtitle(): String {
         return "调整后，主预览和录像从下一帧起应用鱼眼矫正。\n" +
-            FisheyeParams.summary(FisheyeSettings.previewParams(activity))
+            summary(previewIndices.map(::previewParams))
     }
 
     fun blindSpotSubtitle(): String {
         val enabled = if (isBlindSpotEnabled()) "开" else "关"
         return "补盲画面先做鱼眼矫正，再做画面矫正。调整后从下一帧起同步到副屏。\n" +
-            "$enabled；${FisheyeParams.summary(FisheyeSettings.blindSpotParams(activity))}"
+            "$enabled；${summary(previewIndices.map(::blindSpotParams))}"
     }
 
-    private fun refreshFisheye() {
-        CameraServiceCommands.notifySettingsChanged(activity, SettingsCategory.FISHEYE)
+    private fun summary(params: List<FisheyeParams>): String = params.joinToString("；") { param ->
+        "${param.label}:k1=${param.k1},k2=${param.k2},k3=${param.k3},k4=${param.k4}," +
+            "zoom=${param.zoom},center=${param.centerX}/${param.centerY},fx=${param.fx},fy=${param.fy}," +
+            "size=${param.sourceWidth}x${param.sourceHeight}"
     }
 
     private fun blindSpotSideForIndex(index: Int): String = if (index == RIGHT_INDEX) "right" else "left"

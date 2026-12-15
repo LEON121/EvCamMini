@@ -23,7 +23,6 @@ internal object UsbStorageDetector {
             validUntil = 0L
             generation++
         }
-        AppLog.d(TAG, "USB storage detection cache cleared")
     }
 
     fun availableUsbVideoDir(context: Context, childDirName: String): File? =
@@ -59,27 +58,24 @@ internal object UsbStorageDetector {
         }
         // Never block a mount broadcast on a volume query. A result from before
         // an eject must not repopulate the cache after the broadcast.
-        val detected = detectUsbRoot(context)
+        val custom = StorageLocationSettings.customUsbPath(context)?.let(::File)?.takeIf(::isReadableDirectory)
+        val previous = if (custom == null) StorageLocationSettings.lastDetectedUsbPath(context) else null
+        // Ask Android to provision the app-specific directory before attempting
+        // a mount-table fallback on head units that omit the removable volume.
+        val detected = custom ?: sdCardFromExternalFilesDirs(context)
+            ?: previous?.let(::File)?.takeIf(::isReadableDirectory)
+            ?: sdCardFromMounts()
         synchronized(cacheLock) {
             if (before != generation) return null
+            // Publish the fallback hint under the same generation guard as the cache.
+            // Preferences were loaded above; apply() queues the disk write asynchronously.
+            if (custom == null && previous != detected?.absolutePath) {
+                StorageLocationSettings.setLastDetectedUsbPath(context, detected?.absolutePath)
+            }
             cachedUsbRoot = detected
             validUntil = SystemClock.elapsedRealtime() + CACHE_VALIDITY_MS
         }
         return detected
-    }
-
-    private fun detectUsbRoot(context: Context): File? {
-        StorageLocationSettings.customUsbPath(context)?.let { path ->
-            File(path).takeIf(::isReadableDirectory)?.let { return it }
-        }
-        // Ask Android to provision the app-specific directory before attempting
-        // a mount-table fallback on head units that omit the removable volume.
-        val previous = StorageLocationSettings.lastDetectedUsbPath(context)
-        val root = sdCardFromExternalFilesDirs(context)
-            ?: previous?.let(::File)?.takeIf(::isReadableDirectory)
-            ?: sdCardFromMounts()
-        if (previous != root?.absolutePath) StorageLocationSettings.setLastDetectedUsbPath(context, root?.absolutePath)
-        return root
     }
 
     private fun sdCardFromMounts(): File? = runCatching {
@@ -90,7 +86,7 @@ internal object UsbStorageDetector {
                 File(mountPoint).takeIf(::isReadableDirectory)
             }.firstOrNull()
         }
-    }.onFailure { AppLog.d(TAG, "read /proc/mounts failed", it) }.getOrNull()
+    }.onFailure { AppLog.w(TAG, "read /proc/mounts failed", it) }.getOrNull()
 
     private fun sdCardFromExternalFilesDirs(context: Context): File? = runCatching {
         context.getExternalFilesDirs(null)
@@ -99,7 +95,7 @@ internal object UsbStorageDetector {
             ?.filterNotNull()
             ?.mapNotNull { dir -> usbRootFromAppDir(dir.absolutePath) }
             ?.firstOrNull { isReadableDirectory(it) }
-    }.onFailure { AppLog.d(TAG, "getExternalFilesDirs USB detection failed", it) }.getOrNull()
+    }.onFailure { AppLog.w(TAG, "getExternalFilesDirs USB detection failed", it) }.getOrNull()
 
     private fun usbRootFromAppDir(path: String): File? {
         val index = path.indexOf("/Android/data/")

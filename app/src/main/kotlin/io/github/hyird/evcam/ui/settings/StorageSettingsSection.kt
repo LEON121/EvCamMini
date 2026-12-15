@@ -1,21 +1,15 @@
 package io.github.hyird.evcam.ui.settings
 
-import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import io.github.hyird.evcam.R
-import io.github.hyird.evcam.domain.settings.SettingsCategory
+import io.github.hyird.evcam.permissions.PermissionStatusChecker
 import io.github.hyird.evcam.platform.settings.StorageCleanupSettings
 import io.github.hyird.evcam.platform.storage.StoragePathHelper
 import io.github.hyird.evcam.platform.storage.StoragePathHelper.StorageLocation
-import io.github.hyird.evcam.service.CameraServiceCommands
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -25,7 +19,7 @@ class StorageSettingsSection(
     private val activity: SettingsActivity,
     private val cards: SettingsCardFactory,
 ) {
-    private val debugDialogs = StorageDebugDialogController(activity, cards)
+    private val debugDialogs = StorageDebugDialogController(activity)
 
     fun create(): View {
         val row = cards.cardContainer()
@@ -99,7 +93,6 @@ class StorageSettingsSection(
         val reserve = cards.actionButton("设置", {
             editReserve { value ->
                 StorageCleanupSettings.setReservedSpaceGb(activity, value)
-                CameraServiceCommands.notifySettingsChanged(activity, SettingsCategory.STORAGE)
                 onChanged()
                 label.text = reserveLabel()
             }
@@ -113,27 +106,16 @@ class StorageSettingsSection(
     private fun editReserve(onSave: (Int) -> Unit) {
         val previous = StorageCleanupSettings.reservedSpaceGb(activity)
         val max = StorageCleanupSettings.MAX_RESERVED_SPACE_GB
-        val input = EditText(activity).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setSingleLine(true)
-            setText(previous.toString())
-            selectAll()
-        }
-        val dialog = MaterialAlertDialogBuilder(activity, R.style.Theme_Cam_MaterialAlertDialog)
-            .setTitle("预留空间（GB）")
-            .setMessage("请输入 0 至 $max。增大预留空间可能清理更多旧录像。设为 0 可关闭自动清理。")
-            .setView(cards.dialogInputContainer(input))
-            .setNegativeButton("取消", null)
-            .setPositiveButton("保存", null)
-            .show()
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val value = input.text.toString().toIntOrNull()
-            if (value == null || value !in 0..max) {
-                input.error = "请输入 0 至 $max 的整数"
-                return@setOnClickListener
-            }
+        activity.showInputDialog(
+            title = "预留空间（GB）",
+            value = previous.toString(),
+            message = "请输入 0 至 $max。增大预留空间可能清理更多旧录像。设为 0 可关闭自动清理。",
+            confirmText = "保存",
+        ) { text ->
+            val value = text.toIntOrNull()
+            if (value == null || value !in 0..max) return@showInputDialog "请输入 0 至 $max 的整数"
             if (value != previous) onSave(value)
-            dialog.dismiss()
+            null
         }
     }
 
@@ -165,7 +147,6 @@ class StorageSettingsSection(
             },
             onSelected = { position ->
                 StoragePathHelper.saveLocation(activity, StorageLocation.entries[position])
-                CameraServiceCommands.notifySettingsChanged(activity, SettingsCategory.STORAGE)
                 onChanged()
             },
             widthDp = 260,

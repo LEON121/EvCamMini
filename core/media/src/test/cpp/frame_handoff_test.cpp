@@ -1,15 +1,72 @@
+#include "camera/capture_timing.h"
 #include "recording/segment_timeline.h"
+#include "render/acquire_fence.h"
 #include "render/frame_clock.h"
 #include "render/frame_handoff.h"
 
+#include <array>
 #include <cassert>
 #include <latch>
+#include <memory>
+#include <semaphore>
 #include <thread>
 
 namespace {
 using evcam::FrameClock;
 using evcam::FrameHandoff;
 using evcam::MosaicClock;
+using std::nullopt;
+
+void sensorCadenceIsIndependentOfCallbackBurstsAndWindowBoundaries() {
+    evcam::CaptureTiming timing;
+    assert(timing.sensor.take(1'000'000).ageMs == -1);
+    // Sensor timestamps are not in the callback timebase. Two frames arrive in
+    // a burst after a reader stall, despite the regular sensor period.
+    timing.sensor.record(0, 500'000'000);
+    timing.sensor.record(33'000'000, 533'000'000);
+    timing.reader.record(600'000'000, 600'000'000);
+    timing.reader.record(601'000'000, 601'000'000);
+    const auto sensor = timing.sensor.take(610'000'000);
+    const auto reader = timing.reader.take(610'000'000);
+    assert(sensor.count == 2 && sensor.maxGapUs == 33'000 && sensor.ageMs == 77);
+    assert(reader.count == 2 && reader.maxGapUs == 1'000 && reader.ageMs == 9);
+
+    // Reporting must not reset the last-seen time or hide a gap across windows.
+    const auto stalled = timing.reader.take(3'601'000'000);
+    assert(!stalled.count && !stalled.maxGapUs && stalled.ageMs == 3000);
+    timing.reader.record(3'701'000'000, 3'701'000'000);
+    const auto resumed = timing.reader.take(3'700'999'999);
+    assert(resumed.count == 1 && resumed.maxGapUs == 3'100'000 && resumed.ageMs == 0);
+    // Restarting sensor clocks do not turn into giant positive gaps.
+    timing.sensor.record(1'000'000, 3'702'000'000);
+    timing.sensor.record(35'000'000, 3'736'000'000);
+    assert(timing.sensor.take(3'737'000'000).maxGapUs == 34'000);
+}
+
+void latestFrameDoesNotInheritTheOldestCallbackTime() {
+    using namespace std::chrono_literals;
+    evcam::ArrivalCoalescer peers;
+    peers.consumed(0b11, {34'000'000, 34'000'000});
+    peers.consumed(0b11, {67'000'000, 67'000'000});
+    evcam::ArrivalBatch batch;
+    assert(batch.queue(0, 100'000'000));
+    assert(!batch.queue(0, 101'000'000));
+    assert(peers.deadlineNs(batch.dirty, 0b11, batch.firstNs, 101'000'000) == 101'500'000);
+    // The render thread is delayed for two periods. There is still only one
+    // wake for this slot, but acquireLatest returns the newest exposure.
+    assert(!batch.queue(0, 166'000'000));
+    assert(batch.queue(1, 167'000'000));
+    assert(batch.dirty == 0b11 && batch.latestNs[1] == 167'000'000);
+    FrameClock clock;
+    assert(clock.latch(500'000'000, batch.latestNs[0]) == 166'000'000);
+    evcam::InputHealth health;
+    health.received(evcam::InputHealth::Time(std::chrono::nanoseconds(batch.latestNs[0])));
+    assert(!health.expire(evcam::InputHealth::Time(3100ms)));
+    assert(health.expire(evcam::InputHealth::Time(3166ms)));
+    batch.dirty = 0;
+    assert(batch.queue(0, 199'000'000));
+    assert(batch.firstNs[0] == 199'000'000 && batch.latestNs[0] == 199'000'000);
+}
 
 void onlyFreshFramesKeepTheirOwnSlotOnline() {
     using namespace std::chrono_literals;
@@ -31,20 +88,105 @@ void followsFastestCameraInsteadOfCountingEveryCallback() {
     for (int tick = 0; tick < 120; ++tick) {
         // Two 60 fps streams, one 30 fps stream and one 120 fps stream, arriving separately.
         const auto timeNs = tick * 8'333'333LL;
-        previews += clock.advance(8, timeNs);
+        previews += clock.advance({nullopt, nullopt, nullopt, timeNs}).has_value();
         if (tick % 2 == 0) {
-            previews += clock.advance(1, timeNs + 500'000);
-            previews += clock.advance(2, timeNs + 1'000'000);
+            previews += clock.advance({timeNs + 500'000}).has_value();
+            previews += clock.advance({nullopt, timeNs + 1'000'000}).has_value();
         }
-        if (tick % 4 == 0) previews += clock.advance(4, timeNs + 1'500'000);
-        assert(!clock.advance(0, 0));
+        if (tick % 4 == 0) previews += clock.advance({nullopt, nullopt, timeNs + 1'500'000}).has_value();
+        assert(!clock.advance({}));
     }
     assert(previews == 120);
     // The original leader disappears. Combined signals still advance the mosaic.
-    assert(clock.advance(7, 1'000'000'000));
-    assert(clock.advance(7, 1'016'666'667));
+    assert(clock.advance({1'000'000'000, 1'000'000'000, 1'000'000'000}));
+    assert(clock.advance({1'016'666'667, 1'016'666'667, 1'016'666'667}));
     // A faster camera must not be capped by the previous period.
-    assert(clock.advance(4, 1'020'000'000));
+    assert(clock.advance({nullopt, nullopt, 1'020'000'000}));
+}
+
+void delayedCallbacksDoNotStartAnotherMosaic() {
+    MosaicClock clock;
+    assert(clock.advance({0}) == 0);
+    assert(!clock.advance({nullopt, 5'000'000}));
+    assert(clock.advance({33'333'000}) == 33'333'000);
+    // A late pair from another camera can arrive after a newer mosaic.
+    // Neither the late image nor its next in-burst update starts a frame.
+    assert(!clock.advance({nullopt, nullopt, 12'000'000}));
+    assert(!clock.advance({nullopt, nullopt, 45'333'000}));
+    assert(!clock.advance({nullopt, 38'333'000}));
+    assert(clock.advance({66'666'000}) == 66'666'000);
+    assert(!clock.advance({nullopt, 66'666'000}));
+    assert(clock.advance({nullopt, 99'999'000}) == 99'999'000);
+    assert(clock.advance({nullopt, 199'998'000}) == 199'998'000);
+}
+
+void coalescedCallbacksKeepTheLeadingSensorTime() {
+    MosaicClock clock;
+    assert(clock.advance({nullopt, 10'000'000}) == 10'000'000);
+    assert(!clock.advance({22'000'000}));
+    assert(clock.advance({55'000'000, 43'000'000}) == 43'000'000);
+    assert(clock.advance({nullopt, 76'000'000}) == 76'000'000);
+    // A real gap on the leading input must survive into the movie.
+    assert(clock.advance({188'000'000, 176'000'000}) == 176'000'000);
+}
+
+void anyPrimedCameraCanContinueAlone() {
+    for (int slot = 0; slot < evcam::kCameraCount; ++slot) {
+        MosaicClock clock;
+        assert(clock.advance({0, 2'000'000, 4'000'000, 6'000'000}));
+        MosaicClock::Captures captures{};
+        for (const int64_t stamp : {17'000'000, 97'000'000, 128'000'000, 253'000'000}) {
+            captures[slot] = stamp;
+            assert(clock.advance(captures) == stamp);
+        }
+    }
+}
+
+void staggeredCamerasKeepOneMosaicPerCapturePeriod() {
+    MosaicClock clock;
+    constexpr int64_t step = 33'333'333;
+    constexpr int64_t phase = 12'900'000;
+    assert(clock.advance({0}) == 0);
+    assert(!clock.advance({nullopt, phase}));
+    assert(clock.advance({step}) == step);
+    assert(!clock.advance({nullopt, step + phase}));
+    // The offset camera's next frame arrives before the leading callback.
+    // A later frame from the leader is still part of that same capture cycle.
+    for (int i = 2; i < 60; ++i) {
+        assert(!clock.advance({nullopt, i * step + phase}));
+        assert(clock.advance({i * step}) == i * step);
+    }
+    // No detach notification: a healthy peer must take over on its own.
+    assert(!clock.advance({nullopt, 60 * step + phase}));
+    assert(clock.advance({nullopt, 61 * step + phase}) == 61 * step + phase);
+    clock.forget(1);
+    assert(clock.advance({62 * step}) == 62 * step);
+}
+
+void rotationKeepsTheDequeuedSyncFrameOutOfTheCodecQueue() {
+    evcam::CodecBacklog codec;
+    evcam::writer::SegmentTimeline timeline(59'998, 60'000, 30);
+    using Action = evcam::writer::SegmentTimeline::Action;
+    assert(timeline.next(0, true).action == Action::Start);
+    int presented = 1, dequeued = 1;
+    const auto present = [&](int64_t ms) {
+        if (!codec.admit(ms * 1'000'000, presented, dequeued)) return false;
+        ++presented;
+        return true;
+    };
+
+    // The last write completed at t=0. Two swaps precede the sync sample
+    // coming out at t=50 ms. The old file is still closing at t=105 ms.
+    assert(present(5));
+    assert(present(32));
+    assert(timeline.next(5'000, true).action == Action::Start);
+    ++dequeued;
+    assert(present(69));
+    assert(present(105));
+    // No further output: the regular backlog limit still applies.
+    assert(!present(138));
+    ++dequeued;
+    assert(present(171));
 }
 
 void preservesCaptureTimeThroughJitterAndGaps() {
@@ -53,22 +195,37 @@ void preservesCaptureTimeThroughJitterAndGaps() {
     evcam::writer::SegmentTimeline timeline(10'000, 60'000, 60);
     constexpr int64_t arrival = 8'000'000'000;
     constexpr int64_t sensor = 42'000'000'000;
-    for (const int64_t delta : {0, 16'667'000, 25'000'000, 101'003'000, 700'000'000}) {
+    constexpr std::array<int64_t, 5> deltas{0, 16'667'000, 25'000'000, 101'003'000, 700'000'000};
+    std::binary_semaphore presented(0);
+    std::thread encoder([&] {
+        size_t index = 0;
+        const auto submit = [&](const auto& frame) {
+            assert(index < deltas.size() && frame.ptsNs == deltas[index]);
+            ++index;
+            const auto sample = timeline.next(frame.ptsNs / 1000, frame.ptsNs == 0);
+            assert(sample.presentationUs == frame.ptsNs / 1000);
+            presented.release();
+            return true;
+        };
+        assert(frames.consume([] { assert(false); }, submit, [](auto&) { return true; }));
+        assert(index == deltas.size());
+    });
+    for (const int64_t delta : deltas) {
         const auto stamp = camera.latch(sensor + delta, arrival + delta + delta / 10);
         assert(stamp && *stamp == arrival + delta);
         assert(!camera.latch(sensor + delta, arrival + delta + 100'000'000));
         const auto selection = frames.select(*stamp - arrival);
         assert(!selection.dropped && selection.write && selection.write->ptsNs == delta);
         frames.submit();
-        const auto frame = frames.wait([] { assert(false); });
-        assert(frame && frame->ptsNs == delta);
-        assert(timeline.next(frame->ptsNs / 1000, delta == 0).presentationUs == delta / 1000);
+        presented.acquire();
         assert(!frames.select(std::nullopt).write); // Never generate a new frame on a control event.
     }
     // A new sensor time base must not introduce a backwards timestamp in the MP4.
     assert(camera.latch(1, arrival + 800'000'000) == arrival + 800'000'000);
     const auto late = frames.select(699'999'999);
     assert(late.write && late.write->ptsNs > 700'000'000);
+    frames.close();
+    encoder.join();
     const auto corrected = timeline.next(late.write->ptsNs / 1000, false);
     assert(corrected.presentationUs > 700'100);
     assert(timeline.next(733'333, false).presentationUs == 733'333);
@@ -77,36 +234,56 @@ void preservesCaptureTimeThroughJitterAndGaps() {
 void blockedEncoderNeverOwnsThePreviewLoop() {
     FrameHandoff<int> frames;
     MosaicClock clock;
-    std::latch consuming(1), release(1), available(1);
+    std::latch firstSubmitted(1), reading(1), release(1), available(1);
     std::thread encoder([&] {
-        const auto first = frames.wait([] { assert(false); });
-        assert(first && first->ptsNs == 0 && first->image == 1);
-        consuming.count_down();
-        release.wait(); // Simulate a swap that cannot return until all preview frames have run.
-        assert(first->ptsNs == 0 && first->image == 1); // Still owned until the read fence.
-        const auto latest = frames.wait([&] { available.count_down(); });
-        assert(latest && latest->ptsNs == 1'000'000'000 && latest->image == 61);
-        assert(!frames.wait([] { assert(false); }));
+        const FrameHandoff<int>::Frame* second = nullptr;
+        const auto submit = [&](const auto& frame) {
+            if (frame.image == 1) firstSubmitted.count_down();
+            else if (frame.image == 2) second = &frame;
+            else assert(frame.image == 61 && frame.ptsNs == 1'000'000'000);
+            return true;
+        };
+        int completed = 0;
+        const auto finish = [&](const auto& frame) {
+            if (completed == 0) {
+                // Both draws were submitted before the first read fence. Neither
+                // texture may be overwritten while the third bank is withdrawn.
+                assert(second);
+                reading.count_down();
+                release.wait();
+                assert(frame.image == 1 && frame.ptsNs == 0);
+                assert(second->image == 2 && second->ptsNs == 16'666'666);
+            } else if (completed == 1) {
+                assert(&frame == second);
+            } else {
+                assert(frame.image == 61);
+            }
+            ++completed;
+            return true;
+        };
+        assert(frames.consume([&] { available.count_down(); }, submit, finish));
+        assert(completed == 3);
     });
     int previews = 0, dropped = 0;
     for (int i = 0; i <= 60; ++i) {
         const auto captureNs = i * 1'000'000'000LL / 60;
-        if (!clock.advance(15, captureNs)) continue;
+        if (!clock.advance({captureNs, captureNs, captureNs, captureNs})) continue;
         ++previews;
         const auto selected = frames.select(captureNs);
         dropped += selected.dropped;
-        if (i < 2) {
+        if (i < 3) {
             assert(selected.write && selected.write->ptsNs == captureNs && !selected.retired);
             selected.write->image = previews;
             frames.submit();
-            if (i == 0) consuming.wait();
+            if (i == 0) firstSubmitted.wait();
+            if (i == 1) reading.wait();
         } else {
-            assert(!selected.write); // No GPU copy once both banks are occupied.
-            if (i == 2) assert(selected.retired && selected.retired->image == 2);
+            assert(!selected.write);
+            if (i == 3) assert(selected.retired && selected.retired->image == 3);
             else assert(!selected.retired);
         }
     }
-    assert(previews == 61 && dropped == 59);
+    assert(previews == 61 && dropped == 58);
     release.count_down();
     available.wait();
     const auto resumed = frames.select(std::nullopt);
@@ -117,14 +294,14 @@ void blockedEncoderNeverOwnsThePreviewLoop() {
     encoder.join();
 }
 
-void muxBacklogDropsOnlyRecordingWorkAndReleasesOnProgress() {
+void codecBacklogDropsOnlyRecordingWorkAndReleasesOnProgress() {
     evcam::CodecBacklog backlog;
     MosaicClock clock;
     int previews = 0, presented = 0;
     for (int i = 0; i < 60; ++i) {
         const auto ns = i * 1'000'000'000LL / 60;
-        if (clock.advance(15, ns)) ++previews;
-        // A software codec accepts swaps immediately, but only writes one sample in six.
+        if (clock.advance({ns, ns, ns, ns})) ++previews;
+        // A software codec accepts swaps immediately, but only produces one sample in six.
         if (backlog.admit(ns, presented, i / 6)) ++presented;
     }
     assert(previews == 60 && presented == 12);
@@ -134,14 +311,86 @@ void muxBacklogDropsOnlyRecordingWorkAndReleasesOnProgress() {
         ++presented;
     }
     // Stop receiving output again. The counters never roll backwards within a session.
-    const int written = presented - 1;
-    assert(backlog.admit(2'000'000'000, presented, written));
+    const int dequeued = presented - 1;
+    assert(backlog.admit(2'000'000'000, presented, dequeued));
     ++presented;
-    assert(backlog.admit(2'016'666'667, presented, written));
+    assert(backlog.admit(2'016'666'667, presented, dequeued));
     ++presented;
-    assert(!backlog.admit(2'033'333'333, presented, written));
+    assert(!backlog.admit(2'033'333'333, presented, dequeued));
     // Missing output must not permanently starve a codec with internal lookahead.
-    assert(backlog.admit(2'300'000'000, presented, written));
+    assert(backlog.admit(2'300'000'000, presented, dequeued));
+}
+
+void failureDrainsSubmittedReadsWithoutTakingAnotherFrame() {
+    for (const bool swapFails : {true, false}) {
+        FrameHandoff<int> frames;
+        const auto queue = [&](int image) {
+            auto* frame = frames.select(image * 10'000).write;
+            assert(frame);
+            frame->image = image;
+            frames.submit();
+        };
+        queue(1);
+        const auto submit = [&](const auto& frame) {
+            assert(frame.image <= 2);
+            queue(frame.image + 1);
+            if (frame.image == 2) frames.close();
+            return frame.image == 1 || !swapFails;
+        };
+        int finished = 0;
+        const auto finish = [&](const auto& frame) {
+            ++finished;
+            assert(frame.image == finished);
+            return swapFails || frame.image != 1;
+        };
+        assert(!frames.consume([] { assert(false); }, submit, finish));
+        assert(finished == (swapFails ? 1 : 2));
+    }
+}
+
+void acquireFenceRequiresReadinessWithoutErrors() {
+    int pipeFds[2];
+    assert(pipe(pipeFds) == 0);
+    const auto [reader, writer] = pipeFds;
+    assert(evcam::pollAcquireFence(reader, 0) == ETIMEDOUT);
+    assert(write(writer, "x", 1) == 1);
+    assert(evcam::pollAcquireFence(reader, 0) == 0);
+    close(writer);
+    // A readable fd with a simultaneous hangup is not a completed acquire fence.
+    assert(evcam::pollAcquireFence(reader, 0) == EIO);
+    close(reader);
+    assert(evcam::pollAcquireFence(reader, 0) == EBADF);
+}
+
+void failedPreSwapWaitKeepsImageUntilGpuDrain() {
+    std::weak_ptr<int> first;
+    {
+        FrameHandoff<std::shared_ptr<int>> frames;
+        auto* initial = frames.select(0).write;
+        initial->image = std::make_shared<int>(1);
+        first = initial->image;
+        frames.submit();
+        const auto finish = [](auto& frame) {
+            // A second attempt no longer has a fence and would release the image.
+            if (*frame.image == 1) {
+                *frame.image = 0;
+                return false;
+            }
+            frame.image.reset();
+            return true;
+        };
+        const auto present = [&](auto& frame) {
+            if (&frame == initial) {
+                frames.select(1'000).write->image = std::make_shared<int>(2);
+                frames.submit();
+                frames.close();
+            }
+            return frames.finishPrevious(finish);
+        };
+        assert(!frames.consume([] { assert(false); }, present, finish));
+        assert(!first.expired());
+    }
+    assert(first.expired());
 }
 
 void closeWithoutAConsumerPickup() {
@@ -149,9 +398,15 @@ void closeWithoutAConsumerPickup() {
     queued.select(123).write->image = 42;
     queued.submit();
     queued.close();
-    auto* last = queued.wait([] { assert(false); });
-    assert(last && last->image == 42 && last->ptsNs == 123);
-    assert(!queued.wait([] { assert(false); }));
+    const auto unexpected = [] { assert(false); };
+    int lastImage = 0;
+    const auto submit = [](const auto& frame) { return frame.ptsNs == 123; };
+    const auto finish = [&](const auto& frame) {
+        lastImage = frame.image;
+        return true;
+    };
+    assert(queued.consume(unexpected, submit, finish));
+    assert(lastImage == 42);
 
     FrameHandoff<int> withdrawn;
     withdrawn.select(0).write->image = 100;
@@ -159,15 +414,74 @@ void closeWithoutAConsumerPickup() {
     assert(withdrawn.select(1'000).retired->image == 100);
     withdrawn.close();
     // The producer has detached: no stale image, no callback into a dead preview loop.
-    assert(!withdrawn.wait([] { assert(false); }));
+    lastImage = 0;
+    assert(withdrawn.consume(unexpected, submit, finish));
+    assert(lastImage == 0);
+}
+
+void frameClockConvergesOutFirstFrameDispatchJitterSmoothly() {
+    FrameClock delayed, clean;
+    constexpr int64_t step = 33'333'333;
+    // Camera 0's first callback suffered a 24 ms Looper stall; camera 1 arrived cleanly.
+    const auto first = delayed.latch(100'000'000, 124'000'000);
+    assert(first && *first == 124'000'000);
+    assert(clean.latch(100'000'000, 100'000'000) == 100'000'000);
+    int64_t prev = *first;
+    for (int i = 1; i <= 5; ++i) {
+        const int64_t t = 100'000'000 + i * step;
+        const auto d = delayed.latch(t, t);
+        const auto c = clean.latch(t, t);
+        assert(d && c && *d > prev);
+        prev = *d;
+        if (i >= 3) assert(*d == *c);
+    }
+}
+
+void arrivalCoalescerBatchesOnlyPhaseLockedPeersWithinMicroWindow() {
+    evcam::ArrivalCoalescer coalescer;
+    constexpr int64_t period = 33'333'333;
+    // Prime four synchronized cameras arriving within 0.8 ms of each other.
+    coalescer.consumed(0b1111, {100'000'000, 100'300'000, 100'600'000, 100'800'000});
+    coalescer.consumed(0b1111, {100'000'000 + period, 100'300'000 + period,
+                                100'600'000 + period, 100'800'000 + period});
+
+    const int64_t nextCycle = 100'000'000 + 2 * period;
+    std::array<int64_t, evcam::kCameraCount> arrivals{nextCycle, 0, 0, 0};
+    // Camera 0 arrives first while peers 1..3 are due within < 1 ms: arm micro-window.
+    const auto wait = coalescer.deadlineNs(0b0001, 0b1111, arrivals, nextCycle + 100'000);
+    assert(wait && *wait == nextCycle + evcam::ArrivalCoalescer::kWindowNs);
+    // All four arrive 0.9 ms later: render immediately without waiting out the 1.5 ms cap.
+    arrivals = {nextCycle, nextCycle + 300'000, nextCycle + 600'000, nextCycle + 900'000};
+    assert(!coalescer.deadlineNs(0b1111, 0b1111, arrivals, nextCycle + 900'000));
+    // Once the 1.5 ms cap elapses, never block for a dropped peer frame.
+    assert(!coalescer.deadlineNs(0b0111, 0b1111, arrivals, nextCycle + evcam::ArrivalCoalescer::kWindowNs));
+
+    // A static peer (primed once, no observed period) or an asynchronous peer (12 ms offset) causes zero delay.
+    evcam::ArrivalCoalescer mixed;
+    mixed.consumed(0b1111, {10'000'000, 10'000'000, 10'000'000, 10'000'000});
+    mixed.consumed(0b0011, {10'000'000 + period, 22'000'000 + period, 0, 0});
+    const int64_t t2 = 10'000'000 + 2 * period;
+    assert(!mixed.deadlineNs(0b0001, 0b1111, {t2, 0, 0, 0}, t2));
 }
 }  // namespace
 
 int main() {
+    sensorCadenceIsIndependentOfCallbackBurstsAndWindowBoundaries();
+    latestFrameDoesNotInheritTheOldestCallbackTime();
     onlyFreshFramesKeepTheirOwnSlotOnline();
     followsFastestCameraInsteadOfCountingEveryCallback();
+    delayedCallbacksDoNotStartAnotherMosaic();
+    coalescedCallbacksKeepTheLeadingSensorTime();
+    anyPrimedCameraCanContinueAlone();
+    staggeredCamerasKeepOneMosaicPerCapturePeriod();
+    rotationKeepsTheDequeuedSyncFrameOutOfTheCodecQueue();
     preservesCaptureTimeThroughJitterAndGaps();
     blockedEncoderNeverOwnsThePreviewLoop();
-    muxBacklogDropsOnlyRecordingWorkAndReleasesOnProgress();
+    codecBacklogDropsOnlyRecordingWorkAndReleasesOnProgress();
+    failureDrainsSubmittedReadsWithoutTakingAnotherFrame();
+    acquireFenceRequiresReadinessWithoutErrors();
+    failedPreSwapWaitKeepsImageUntilGpuDrain();
     closeWithoutAConsumerPickup();
+    frameClockConvergesOutFirstFrameDispatchJitterSmoothly();
+    arrivalCoalescerBatchesOnlyPhaseLockedPeersWithinMicroWindow();
 }

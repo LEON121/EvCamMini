@@ -2,13 +2,16 @@ package io.github.hyird.evcam.service.status
 
 import android.os.SystemClock
 import io.github.hyird.evcam.domain.camera.CameraStatus
-import io.github.hyird.evcam.media.playback.PlaybackCacheMaintainer
+import io.github.hyird.evcam.media.camera.CameraSnapshot
 import io.github.hyird.evcam.plugin.StatusBarContract
 import io.github.hyird.evcam.service.CameraForegroundService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -17,25 +20,25 @@ internal class ServiceStatusReporter(service: CameraForegroundService, private v
     private val notifications = CameraNotificationHelper(service)
     private val toasts = ToastDebouncer(service)
     private var current = RecordingUiState(CameraStatus("相机服务启动中", notice = "相机服务启动中"))
+    private val uiFlow = MutableStateFlow(current)
+    val uiState: StateFlow<RecordingUiState> = uiFlow.asStateFlow()
+
     private var foreground: StatusDelivery? = null
-    private var ui: StatusDelivery? = null
+    private val ui: StatusDelivery = delivery(UI_INTERVAL_MS) { delivered -> uiFlow.value = delivered }
     private var closed = false
 
     fun startForeground() {
         if (closed || foreground != null) return
         notifications.startForeground(current)
-        foreground = delivery(StatusBarContract.METRICS_INTERVAL_MS, notifications::update)
+        foreground = delivery(
+            StatusBarContract.METRICS_INTERVAL_MS,
+            RecordingUiState::sameNotificationTransition,
+            notifications::update,
+        )
     }
 
     fun showToast(message: String) {
         if (!closed) toasts.show(message)
-    }
-
-    fun observe(listener: ((RecordingUiState) -> Unit)?) {
-        if (closed) return
-        ui?.close()
-        ui = listener?.let { delivery(UI_INTERVAL_MS, it) }
-        listener?.invoke(current)
     }
 
     fun updateIntent(wanted: Boolean, requested: Boolean) {
@@ -45,30 +48,43 @@ internal class ServiceStatusReporter(service: CameraForegroundService, private v
         }
     }
 
-    fun publish(next: CameraStatus) {
-        if (!closed && next != current.camera) update(current.copy(camera = next))
+    fun updatePreviewPaused(paused: Boolean) {
+        if (!closed && current.previewPaused != paused) {
+            update(current.copy(previewPaused = paused))
+        }
     }
 
-    private fun delivery(intervalMs: Long, emit: (RecordingUiState) -> Unit) = StatusDelivery(
-        scope, current, intervalMs, SystemClock::uptimeMillis, emit,
+    fun publish(next: CameraSnapshot) {
+        if (closed) return
+        val camera = next.present()
+        val candidate = current.copy(
+            camera = camera,
+            previewSizeLabel = next.compositeSizeLabel,
+            previewFrames = next.compositeFrames,
+            previewFpsMilli = next.compositeFpsMilli,
+        )
+        if (candidate != current) update(candidate)
+    }
+
+    private fun delivery(
+        intervalMs: Long,
+        sameTransition: (RecordingUiState, RecordingUiState) -> Boolean = RecordingUiState::sameTransition,
+        emit: (RecordingUiState) -> Unit,
+    ) = StatusDelivery(
+        scope, current, intervalMs, SystemClock::uptimeMillis, emit, sameTransition,
     )
 
     private fun update(next: RecordingUiState) {
-        if (current.camera.recording != next.camera.recording) {
-            PlaybackCacheMaintainer.setRecordingActive(next.camera.recording)
-        }
         current = next
         foreground?.offer(next)
-        ui?.offer(next)
+        ui.offer(next)
     }
 
     fun close() {
         if (closed) return
         closed = true
-        ui?.close()
-        ui = null
+        ui.close()
         toasts.close()
-        PlaybackCacheMaintainer.setRecordingActive(false)
         foreground?.close() ?: return
         foreground = null
         notifications.close()
@@ -84,6 +100,7 @@ internal class StatusDelivery(
     private val intervalMs: Long,
     private val now: () -> Long,
     private var emit: ((RecordingUiState) -> Unit)?,
+    private val sameTransition: (RecordingUiState, RecordingUiState) -> Boolean = RecordingUiState::sameTransition,
 ) {
     private var due = now() + intervalMs
     private var pending: RecordingUiState? = null
@@ -96,7 +113,7 @@ internal class StatusDelivery(
             return
         }
         val time = now()
-        if (time >= due || !delivered.sameTransition(next)) {
+        if (time >= due || !sameTransition(delivered, next)) {
             discardPending()
             deliver(next, time)
             return
